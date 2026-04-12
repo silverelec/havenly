@@ -41,7 +41,7 @@ def test_picks_returns_200(mock_scores, mock_get_pool):
     assert data[0]["rank"] == 1
     assert data[0]["postal_prefix"] == "V6B"
     assert data[0]["neighbourhood"] == "Vancouver · V6B"
-    assert isinstance(data[0]["tags"], list)
+    assert data[0]["tags"] == ["Great transit", "Dining scene", "Nightlife"]
     assert data[0]["persona_score"] == 84
     assert data[0]["overall_score"] == 75
 
