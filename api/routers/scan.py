@@ -31,18 +31,18 @@ CATEGORY_META = [
 ]
 
 # FSA-level in-memory cache. Key: "{fsa}:{persona}". Max ~780 entries (195 FSAs × 4 personas).
-_cache: dict[str, tuple[dict, float]] = {}
+_cache: dict[str, tuple[ScanResponse, float]] = {}
 CACHE_TTL = 86_400  # 24 hours — matches ETL cadence
 
 
-def _cache_get(key: str) -> dict | None:
+def _cache_get(key: str) -> ScanResponse | None:
     entry = _cache.get(key)
     if entry and time.time() - entry[1] < CACHE_TTL:
         return entry[0]
     return None
 
 
-def _cache_set(key: str, value: dict) -> None:
+def _cache_set(key: str, value: ScanResponse) -> None:
     _cache[key] = (value, time.time())
 
 

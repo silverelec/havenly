@@ -7,22 +7,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi.testclient import TestClient
 
 
-def _make_mock_pool(centroid, raw_counts):
-    """Returns a mock asyncpg Pool whose acquired connection returns given data."""
-    mock_conn = AsyncMock()
-    mock_conn_ctx = AsyncMock()
-    mock_conn_ctx.__aenter__ = AsyncMock(return_value=mock_conn)
-    mock_conn_ctx.__aexit__ = AsyncMock(return_value=False)
-
-    mock_pool = MagicMock()
-    mock_pool.acquire = MagicMock(return_value=mock_conn_ctx)
-
-    # Wire up query return values
-    mock_conn.fetchrow = AsyncMock(return_value=centroid)
-    # fetchval returns depend on call order — easier to mock get_all_category_scores directly
-    return mock_pool, mock_conn
-
-
 FAKE_CENTROID = {"lat": 49.28, "lng": -123.12, "city": "Vancouver"}
 FAKE_RAW = {
     "transit": 4, "groceries": 3, "dining": 12, "nightlife": 5,
