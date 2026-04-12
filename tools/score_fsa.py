@@ -142,53 +142,54 @@ async def main() -> None:
         sys.exit(1)
 
     pool = await asyncpg.create_pool(dsn, min_size=5, max_size=20)
-
-    # Load all distinct FSA centroids
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT DISTINCT ON (fsa) fsa, lat, lng, city FROM postal_centroids ORDER BY fsa"
-        )
-    log.info("Scoring %d FSAs...", len(rows))
-
-    sem = asyncio.Semaphore(SEMAPHORE_SIZE)
-    tasks = [
-        score_one_fsa(pool, sem, r["fsa"], r["lat"], r["lng"], r["city"])
-        for r in rows
-    ]
-    scored = await asyncio.gather(*tasks)
-    log.info("Scored %d FSAs, writing to fsa_scores...", len(scored))
-
-    # TRUNCATE + INSERT in one transaction (atomic swap)
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            await conn.execute("TRUNCATE TABLE fsa_scores")
-            await conn.executemany(
-                """INSERT INTO fsa_scores (
-                    fsa, city, lat, lng,
-                    transit_score, groceries_score, dining_score, nightlife_score,
-                    schools_score, childcare_score, health_score, recreation_score,
-                    parks_score, safety_score,
-                    solo_score, family_score, couple_score, retiree_score,
-                    overall_score
-                ) VALUES (
-                    $1, $2, $3, $4,
-                    $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-                    $15, $16, $17, $18, $19
-                )""",
-                [
-                    (
-                        r["fsa"], r["city"], r["lat"], r["lng"],
-                        r["transit_score"], r["groceries_score"], r["dining_score"],
-                        r["nightlife_score"], r["schools_score"], r["childcare_score"],
-                        r["health_score"], r["recreation_score"], r["parks_score"],
-                        r["safety_score"], r["solo_score"], r["family_score"],
-                        r["couple_score"], r["retiree_score"], r["overall_score"],
-                    )
-                    for r in scored
-                ],
+    try:
+        # Load all distinct FSA centroids
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT DISTINCT ON (fsa) fsa, lat, lng, city FROM postal_centroids ORDER BY fsa"
             )
-    log.info("fsa_scores updated. %d rows written.", len(scored))
-    await pool.close()
+        log.info("Scoring %d FSAs...", len(rows))
+
+        sem = asyncio.Semaphore(SEMAPHORE_SIZE)
+        tasks = [
+            score_one_fsa(pool, sem, r["fsa"], r["lat"], r["lng"], r["city"])
+            for r in rows
+        ]
+        scored = await asyncio.gather(*tasks)
+        log.info("Scored %d FSAs, writing to fsa_scores...", len(scored))
+
+        # TRUNCATE + INSERT in one transaction (atomic swap)
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("TRUNCATE TABLE fsa_scores")
+                await conn.executemany(
+                    """INSERT INTO fsa_scores (
+                        fsa, city, lat, lng,
+                        transit_score, groceries_score, dining_score, nightlife_score,
+                        schools_score, childcare_score, health_score, recreation_score,
+                        parks_score, safety_score,
+                        solo_score, family_score, couple_score, retiree_score,
+                        overall_score
+                    ) VALUES (
+                        $1, $2, $3, $4,
+                        $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+                        $15, $16, $17, $18, $19
+                    )""",
+                    [
+                        (
+                            r["fsa"], r["city"], r["lat"], r["lng"],
+                            r["transit_score"], r["groceries_score"], r["dining_score"],
+                            r["nightlife_score"], r["schools_score"], r["childcare_score"],
+                            r["health_score"], r["recreation_score"], r["parks_score"],
+                            r["safety_score"], r["solo_score"], r["family_score"],
+                            r["couple_score"], r["retiree_score"], r["overall_score"],
+                        )
+                        for r in scored
+                    ],
+                )
+        log.info("fsa_scores updated. %d rows written.", len(scored))
+    finally:
+        await pool.close()
 
 
 if __name__ == "__main__":
