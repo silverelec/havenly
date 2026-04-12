@@ -116,3 +116,32 @@ async def get_all_category_scores(
         raw[cat] = await count_pois_in_radius(conn, lat, lng, CATEGORY_TAGS[cat], RADII[cat])
     raw["safety"] = await get_crime_rate(conn, fsa)
     return raw
+
+
+_PERSONA_COLS = {
+    "solo":    "solo_score",
+    "family":  "family_score",
+    "couple":  "couple_score",
+    "retiree": "retiree_score",
+}
+
+
+async def get_fsa_scores_by_city(
+    conn: asyncpg.Connection,
+    city: str,
+    persona: str,
+    limit: int = 5,
+) -> list[dict]:
+    """
+    Returns top `limit` FSAs in `city` ordered by `persona` score descending.
+    Persona is validated against a whitelist before use in the query column name.
+    """
+    col = _PERSONA_COLS.get(persona)
+    if col is None:
+        raise ValueError(f"Invalid persona '{persona}'. Choose from: {', '.join(_PERSONA_COLS)}")
+    rows = await conn.fetch(
+        f"SELECT * FROM fsa_scores WHERE city = $1 ORDER BY {col} DESC LIMIT $2",
+        city,
+        limit,
+    )
+    return [dict(r) for r in rows]

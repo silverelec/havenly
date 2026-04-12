@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "api"))
 import asyncio
 import pytest
 from unittest.mock import AsyncMock, patch
-from db.queries import get_all_category_scores
+from db.queries import get_all_category_scores, get_fsa_scores_by_city
 
 
 @pytest.fixture
@@ -36,3 +36,33 @@ def test_get_all_category_scores_returns_all_keys(mock_conn):
     assert set(result.keys()) == expected_keys
     assert result["transit"] == 5
     assert result["safety"] == 2000.0
+
+
+def test_get_fsa_scores_by_city_returns_list(mock_conn):
+    """get_fsa_scores_by_city returns a list of dicts ordered by persona score."""
+    fake_row = {
+        "fsa": "V6B", "city": "Vancouver", "lat": 49.28, "lng": -123.12,
+        "transit_score": 90, "groceries_score": 80, "dining_score": 85,
+        "nightlife_score": 70, "schools_score": 60, "childcare_score": 55,
+        "health_score": 75, "recreation_score": 65, "parks_score": 50,
+        "safety_score": 78, "solo_score": 82, "family_score": 68,
+        "couple_score": 80, "retiree_score": 72, "overall_score": 76,
+        "computed_at": None,
+    }
+    mock_conn.fetch = AsyncMock(return_value=[fake_row])
+
+    result = asyncio.get_event_loop().run_until_complete(
+        get_fsa_scores_by_city(mock_conn, "Vancouver", "solo", limit=5)
+    )
+
+    assert len(result) == 1
+    assert result[0]["fsa"] == "V6B"
+    assert result[0]["solo_score"] == 82
+
+
+def test_get_fsa_scores_by_city_rejects_invalid_persona(mock_conn):
+    """get_fsa_scores_by_city raises ValueError for unknown persona."""
+    with pytest.raises(ValueError, match="Invalid persona"):
+        asyncio.get_event_loop().run_until_complete(
+            get_fsa_scores_by_city(mock_conn, "Vancouver", "hacker'; DROP TABLE--", limit=5)
+        )
