@@ -84,7 +84,15 @@ def main() -> None:
     OUT_PATH.parent.mkdir(exist_ok=True)
 
     log.info("Loading FSA shapefile from %s", ZIP_PATH)
-    gdf = gpd.read_file(f"zip://{ZIP_PATH}")
+    # geopandas 1.x uses pyogrio (GDAL) by default. GDAL's /vsizip/ requires:
+    # 1. Forward slashes on Windows (use as_posix())
+    # 2. An explicit path to the .shp inside the zip (GDAL won't auto-discover
+    #    shapefiles nested in a subdirectory within the archive)
+    import zipfile as _zf
+    with _zf.ZipFile(ZIP_PATH) as _z:
+        shp_inner = next(n for n in _z.namelist() if n.endswith(".shp"))
+    gdal_path = f"/vsizip/{ZIP_PATH.as_posix()}/{shp_inner}"
+    gdf = gpd.read_file(gdal_path)
 
     log.info("Total FSAs loaded: %d", len(gdf))
     bc = gdf[gdf["PRUID"] == "59"].copy()

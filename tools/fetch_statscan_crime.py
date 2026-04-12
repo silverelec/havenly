@@ -32,21 +32,23 @@ PROJECT_ROOT = Path(__file__).parent.parent
 OUT_PATH = PROJECT_ROOT / ".tmp" / "crime_stats.csv"
 
 # StatCan table 35-10-0177-01: Incident-based crime statistics, by CMA/CA
-# PID without hyphens for the downloadArchive endpoint
-DOWNLOAD_URL = "https://www150.statcan.gc.ca/t1/tbl1/en/downloadArchive?pid=3510017701"
-CSV_NAME_IN_ZIP = "35100177.csv"
+# Static CSV export — the old downloadArchive endpoint was retired.
+# n1/tbl/csv/ mirrors are stable and do not require auth.
+DOWNLOAD_URL = "https://www150.statcan.gc.ca/n1/tbl/csv/35100177-eng.zip"
+CSV_NAME_IN_ZIP = "35100177.csv"  # filename inside the zip (no -eng suffix)
 
-# Hardcoded FSA prefix (first 2 chars) → CMA name as it appears in the StatCan CSV.
-# 2-char prefix covers most cases: V6 = Vancouver downtown, V8 = Victoria, etc.
+# Hardcoded FSA prefix (first 2 chars) → CMA name prefix as it appears in the StatCan CSV.
+# StatCan GEO values include a DGUID code: "Vancouver, British Columbia [59933]".
+# We match by startswith() so DGUID changes don't break the lookup.
 # FSA prefixes NOT listed here will get no crime data (city=None FSAs).
 # See docs/etl-improvements-backlog.md for the spatial-join improvement.
 FSA_PREFIX_TO_CMA: dict[str, str] = {
-    # Greater Vancouver CMA
-    "V3": "Greater Vancouver, British Columbia",
-    "V4": "Greater Vancouver, British Columbia",
-    "V5": "Greater Vancouver, British Columbia",
-    "V6": "Greater Vancouver, British Columbia",
-    "V7": "Greater Vancouver, British Columbia",
+    # Vancouver CMA (listed as "Vancouver, British Columbia [59933]" in table 35-10-0177-01)
+    "V3": "Vancouver, British Columbia",
+    "V4": "Vancouver, British Columbia",
+    "V5": "Vancouver, British Columbia",
+    "V6": "Vancouver, British Columbia",
+    "V7": "Vancouver, British Columbia",
     # Victoria CMA
     "V8": "Victoria, British Columbia",
     "V9": "Victoria, British Columbia",
@@ -99,11 +101,16 @@ def main() -> None:
     if rows:
         log.info("CSV columns: %s", list(rows[0].keys()))
 
-    # Filter: BC geographies, rate statistic, non-empty value
-    bc_cma_names = set(FSA_PREFIX_TO_CMA.values())
+    # Filter: BC geographies, rate statistic, non-empty value.
+    # StatCan GEO values include a DGUID suffix (e.g. "Vancouver, British Columbia [59933]")
+    # so we match by startswith() against the prefix strings in FSA_PREFIX_TO_CMA.
+    bc_cma_prefixes = set(FSA_PREFIX_TO_CMA.values())
+    def _geo_matches(geo: str) -> bool:
+        return any(geo.startswith(prefix) for prefix in bc_cma_prefixes)
+
     filtered = [
         r for r in rows
-        if r.get("GEO", "") in bc_cma_names
+        if _geo_matches(r.get("GEO", ""))
         and r.get("Statistics", "") == TARGET_STATISTIC
         and r.get("VALUE", "").strip() not in ("", "..")
     ]
@@ -127,18 +134,28 @@ def main() -> None:
     latest_rows = [r for r in filtered if r.get("REF_DATE") == str(latest_year)]
     log.info("CMA rows for year %d: %d", latest_year, len(latest_rows))
 
-    # Build CMA name → {incident_type → rate} lookup
+    # Build CMA prefix → {incident_type → rate} lookup.
+    # GEO values include a DGUID suffix; strip it by matching against known prefixes
+    # so the key aligns with FSA_PREFIX_TO_CMA values for the FSA expansion below.
+    def _geo_to_prefix(geo: str) -> str | None:
+        for prefix in bc_cma_prefixes:
+            if geo.startswith(prefix):
+                return prefix
+        return None
+
     cma_data: dict[str, dict[str, float]] = {}
     for r in latest_rows:
-        cma = r["GEO"]
+        cma_prefix = _geo_to_prefix(r["GEO"])
+        if cma_prefix is None:
+            continue
         incident_type = _to_snake(r.get("Violations", r.get("violations", "")))
         try:
             rate = float(r["VALUE"])
         except ValueError:
             continue
-        if cma not in cma_data:
-            cma_data[cma] = {}
-        cma_data[cma][incident_type] = rate
+        if cma_prefix not in cma_data:
+            cma_data[cma_prefix] = {}
+        cma_data[cma_prefix][incident_type] = rate
 
     log.info("CMA data built for: %s", list(cma_data.keys()))
 
