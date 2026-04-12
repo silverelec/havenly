@@ -16,18 +16,14 @@ def mock_conn():
 
 def test_get_all_category_scores_returns_all_keys(mock_conn):
     """get_all_category_scores returns a dict with all 10 category keys."""
-    # transit=3, each POI cat=5, crime=2000.0
-    call_count = 0
 
     async def fake_fetchval(*args, **kwargs):
-        nonlocal call_count
-        call_count += 1
-        # Last call is crime query (returns float)
-        if call_count == 10:
-            return 2000.0
         return 5
 
     mock_conn.fetchval = fake_fetchval
+
+    # get_crime_rate uses fetchrow — return a mapping with avg_rate
+    mock_conn.fetchrow = AsyncMock(return_value={"avg_rate": 2000.0})
 
     result = asyncio.get_event_loop().run_until_complete(
         get_all_category_scores(mock_conn, 49.28, -123.12, "V6B")

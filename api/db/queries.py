@@ -114,13 +114,5 @@ async def get_all_category_scores(
     raw["transit"] = await count_transit_stops(conn, lat, lng, RADII["transit"])
     for cat in POI_CATS:
         raw[cat] = await count_pois_in_radius(conn, lat, lng, CATEGORY_TAGS[cat], RADII[cat])
-    raw["safety"] = await conn.fetchval(
-        """
-        SELECT AVG(rate_per_100k)
-        FROM crime_stats
-        WHERE fsa = $1
-        AND year = (SELECT MAX(year) FROM crime_stats WHERE fsa = $1)
-        """,
-        fsa.upper(),
-    ) or 5000.0
+    raw["safety"] = await get_crime_rate(conn, fsa)
     return raw
