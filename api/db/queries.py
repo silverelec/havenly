@@ -4,6 +4,7 @@ Returns raw POI counts per category for a given lat/lng.
 """
 
 from __future__ import annotations
+import asyncio
 import asyncpg
 
 # Search radii in metres per category
@@ -91,3 +92,35 @@ async def get_crime_rate(conn: asyncpg.Connection, fsa: str) -> float:
         fsa.upper(),
     )
     return float(row["avg_rate"]) if row and row["avg_rate"] else 5000.0
+
+
+async def get_all_category_scores(
+    conn: asyncpg.Connection,
+    lat: float,
+    lng: float,
+    fsa: str,
+) -> dict[str, int | float]:
+    """
+    Runs all 10 scoring queries sequentially on one connection.
+    Returns raw counts (not 0–100 scores) so callers can apply their own scaling.
+    Keys: transit, groceries, dining, nightlife, schools, childcare,
+          health, recreation, parks, safety (crime rate per 100k).
+    """
+    POI_CATS = [
+        "groceries", "dining", "nightlife", "schools",
+        "childcare", "health", "recreation", "parks",
+    ]
+    raw: dict[str, int | float] = {}
+    raw["transit"] = await count_transit_stops(conn, lat, lng, RADII["transit"])
+    for cat in POI_CATS:
+        raw[cat] = await count_pois_in_radius(conn, lat, lng, CATEGORY_TAGS[cat], RADII[cat])
+    raw["safety"] = await conn.fetchval(
+        """
+        SELECT AVG(rate_per_100k)
+        FROM crime_stats
+        WHERE fsa = $1
+        AND year = (SELECT MAX(year) FROM crime_stats WHERE fsa = $1)
+        """,
+        fsa.upper(),
+    ) or 5000.0
+    return raw
