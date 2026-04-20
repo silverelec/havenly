@@ -57,7 +57,7 @@ CREATE INDEX IF NOT EXISTS idx_transit_type ON transit_stops(route_type);
 -- rate_per_100k: incidents per 100,000 residents in the FSA for that year.
 CREATE TABLE IF NOT EXISTS crime_stats (
     fsa            VARCHAR(3)   NOT NULL,
-    incident_type  VARCHAR(100) NOT NULL,
+    incident_type  TEXT         NOT NULL,
     rate_per_100k  FLOAT        NOT NULL,
     year           INT          NOT NULL,
     PRIMARY KEY (fsa, incident_type, year)
@@ -97,3 +97,19 @@ CREATE INDEX IF NOT EXISTS idx_fsa_scores_city_solo    ON fsa_scores(city, solo_
 CREATE INDEX IF NOT EXISTS idx_fsa_scores_city_family  ON fsa_scores(city, family_score  DESC);
 CREATE INDEX IF NOT EXISTS idx_fsa_scores_city_couple  ON fsa_scores(city, couple_score  DESC);
 CREATE INDEX IF NOT EXISTS idx_fsa_scores_city_retiree ON fsa_scores(city, retiree_score DESC);
+
+-- ── postal_geocache ───────────────────────────────────────────────────────────
+-- Persisted geocoding results for 6-char BC postal codes.
+-- source: 'nominatim' = precise coordinate from Nominatim API
+--         'fsa_fallback' = FSA centroid used when Nominatim was unavailable
+-- No TTL: postal code coordinates are stable. Populated on-demand by /api/scan.
+CREATE TABLE IF NOT EXISTS postal_geocache (
+    postal_code  VARCHAR(6)        NOT NULL PRIMARY KEY,
+    lat          DOUBLE PRECISION  NOT NULL,
+    lng          DOUBLE PRECISION  NOT NULL,
+    fsa          CHAR(3)           NOT NULL,
+    source       VARCHAR(20)       NOT NULL,
+    created_at   TIMESTAMPTZ       DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_geocache_fsa ON postal_geocache(fsa);
