@@ -9,7 +9,8 @@ from fastapi import APIRouter, Query, HTTPException
 from pydantic import BaseModel
 
 from db.connection import get_pool
-from db.queries import get_postal_centroid, get_all_category_scores
+from db.queries import get_all_category_scores
+from geocoding import resolve_postal
 from scoring.engine import compute_overall, score_colour, raw_score, invert_crime_score, generate_verdict
 from scoring.weights import WEIGHTS, EXPECTED
 
@@ -30,7 +31,7 @@ CATEGORY_META = [
     {"id": "safety",      "name": "Safety",                          "icon": "safety.png"},
 ]
 
-# FSA-level in-memory cache. Key: "{fsa}:{persona}". Max ~780 entries (195 FSAs × 4 personas).
+# Postal-level in-memory cache. Key: "{postal_code}:{persona}".
 _cache: dict[str, tuple[ScanResponse, float]] = {}
 CACHE_TTL = 86_400  # 24 hours — matches ETL cadence
 
@@ -78,8 +79,10 @@ async def scan_neighbourhood(
         raise HTTPException(400, f"Invalid persona. Choose from: {', '.join(PERSONAS)}")
 
     postal_clean = postal.upper().replace(" ", "")
+    if not postal_clean.startswith("V"):
+        raise HTTPException(400, "Only BC postal codes (starting with V) are supported.")
     fsa = postal_clean[:3]
-    cache_key = f"{fsa}:{persona}"
+    cache_key = f"{postal_clean}:{persona}"
 
     cached = _cache_get(cache_key)
     if cached:
@@ -87,9 +90,7 @@ async def scan_neighbourhood(
 
     pool = await get_pool()
     async with pool.acquire() as conn:
-        centroid = await get_postal_centroid(conn, postal_clean)
-        if not centroid:
-            raise HTTPException(404, f"Postal code {postal_clean!r} not found.")
+        centroid = await resolve_postal(conn, postal_clean)
         raw_counts = await get_all_category_scores(conn, centroid["lat"], centroid["lng"], fsa)
 
     # Convert raw counts to 0–100 category scores
@@ -131,7 +132,7 @@ async def scan_neighbourhood(
     response = ScanResponse(
         postal=postal_clean,
         fsa=fsa,
-        neighbourhood=f"{city_name} · {fsa}" if city_name else fsa,
+        neighbourhood=f"{city_name} \u00b7 {fsa}" if city_name else fsa,
         city=city_name,
         lat=centroid["lat"],
         lng=centroid["lng"],

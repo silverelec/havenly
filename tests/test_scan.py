@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "api"))
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 
@@ -16,9 +17,9 @@ FAKE_RAW = {
 
 
 @patch("routers.scan.get_pool", new_callable=AsyncMock)
-@patch("routers.scan.get_postal_centroid", new_callable=AsyncMock)
+@patch("routers.scan.resolve_postal", new_callable=AsyncMock)
 @patch("routers.scan.get_all_category_scores", new_callable=AsyncMock)
-def test_scan_returns_200(mock_scores, mock_centroid, mock_get_pool):
+def test_scan_returns_200(mock_scores, mock_resolve, mock_get_pool):
     from main import app
     mock_pool = MagicMock()
     mock_conn_ctx = AsyncMock()
@@ -26,10 +27,9 @@ def test_scan_returns_200(mock_scores, mock_centroid, mock_get_pool):
     mock_conn_ctx.__aexit__ = AsyncMock(return_value=False)
     mock_pool.acquire = MagicMock(return_value=mock_conn_ctx)
     mock_get_pool.return_value = mock_pool
-    mock_centroid.return_value = FAKE_CENTROID
+    mock_resolve.return_value = FAKE_CENTROID
     mock_scores.return_value = FAKE_RAW
 
-    # Bypass lifespan for test
     app.router.lifespan_context = None
     client = TestClient(app, raise_server_exceptions=True)
     resp = client.get("/api/scan?postal=V6B1A1&persona=solo")
@@ -44,8 +44,8 @@ def test_scan_returns_200(mock_scores, mock_centroid, mock_get_pool):
 
 
 @patch("routers.scan.get_pool", new_callable=AsyncMock)
-@patch("routers.scan.get_postal_centroid", new_callable=AsyncMock)
-def test_scan_returns_404_for_unknown_postal(mock_centroid, mock_get_pool):
+@patch("routers.scan.resolve_postal", new_callable=AsyncMock)
+def test_scan_returns_404_for_unknown_postal(mock_resolve, mock_get_pool):
     from main import app
     mock_pool = MagicMock()
     mock_conn_ctx = AsyncMock()
@@ -53,12 +53,21 @@ def test_scan_returns_404_for_unknown_postal(mock_centroid, mock_get_pool):
     mock_conn_ctx.__aexit__ = AsyncMock(return_value=False)
     mock_pool.acquire = MagicMock(return_value=mock_conn_ctx)
     mock_get_pool.return_value = mock_pool
-    mock_centroid.return_value = None
+    mock_resolve.side_effect = HTTPException(404, "Postal code not found.")
 
     app.router.lifespan_context = None
     client = TestClient(app)
-    resp = client.get("/api/scan?postal=Z9Z9Z9&persona=solo")
+    resp = client.get("/api/scan?postal=V9Z9Z9&persona=solo")
     assert resp.status_code == 404
+
+
+def test_scan_returns_400_for_non_bc_postal():
+    from main import app
+    app.router.lifespan_context = None
+    client = TestClient(app)
+    resp = client.get("/api/scan?postal=M5V1A1&persona=solo")
+    assert resp.status_code == 400
+    assert "BC postal codes" in resp.json()["detail"]
 
 
 def test_scan_returns_400_for_invalid_persona():
