@@ -19,16 +19,16 @@ router = APIRouter()
 PERSONAS = list(WEIGHTS.keys())
 
 CATEGORY_META = [
-    {"id": "transit",     "name": "Transit & Mobility",              "icon": "transit.png"},
-    {"id": "groceries",   "name": "Groceries & Errands",             "icon": "grocery.png"},
-    {"id": "dining",      "name": "Dining & Cafes",                  "icon": "dining.png"},
-    {"id": "nightlife",   "name": "Nightlife & Entertainment",       "icon": "nightlife.png"},
-    {"id": "schools",     "name": "Schools",                         "icon": "school.png"},
-    {"id": "childcare",   "name": "Childcare",                       "icon": "family.png"},
-    {"id": "health",      "name": "Health & Medical",                "icon": "hospital.png"},
-    {"id": "recreation",  "name": "Recreation, Fitness & Libraries", "icon": "recreation.png"},
-    {"id": "parks",       "name": "Parks & Green Space",             "icon": "park.png"},
-    {"id": "safety",      "name": "Safety",                          "icon": "safety.png"},
+    {"id": "transit",     "name": "Transit & Mobility",              "icon": "/icons/transit.png"},
+    {"id": "groceries",   "name": "Groceries & Errands",             "icon": "/icons/grocery.png"},
+    {"id": "dining",      "name": "Dining & Cafes",                  "icon": "/icons/dining.png"},
+    {"id": "nightlife",   "name": "Nightlife & Entertainment",       "icon": "/icons/nightlife.png"},
+    {"id": "schools",     "name": "Schools",                         "icon": "/icons/transit.png"},
+    {"id": "childcare",   "name": "Childcare",                       "icon": "/icons/family.png"},
+    {"id": "health",      "name": "Health & Medical",                "icon": "/icons/hospital.png"},
+    {"id": "recreation",  "name": "Recreation, Fitness & Libraries", "icon": "/icons/recreation.png"},
+    {"id": "parks",       "name": "Parks & Green Space",             "icon": "/icons/park.png"},
+    {"id": "safety",      "name": "Safety",                          "icon": "/icons/safety.png"},
 ]
 
 # Postal-level in-memory cache. Key: "{postal_code}:{persona}".
