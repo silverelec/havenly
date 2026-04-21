@@ -23,7 +23,7 @@ CATEGORY_META = [
     {"id": "groceries",   "name": "Groceries & Errands",             "icon": "grocery.png"},
     {"id": "dining",      "name": "Dining & Cafes",                  "icon": "dining.png"},
     {"id": "nightlife",   "name": "Nightlife & Entertainment",       "icon": "nightlife.png"},
-    {"id": "schools",     "name": "Schools",                         "icon": "transit.png"},
+    {"id": "schools",     "name": "Schools",                         "icon": "school.png"},
     {"id": "childcare",   "name": "Childcare",                       "icon": "family.png"},
     {"id": "health",      "name": "Health & Medical",                "icon": "hospital.png"},
     {"id": "recreation",  "name": "Recreation, Fitness & Libraries", "icon": "recreation.png"},
