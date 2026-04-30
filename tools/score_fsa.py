@@ -86,7 +86,11 @@ _CAT_COLS = [
 
 
 def normalise_scores(scored: list[dict]) -> list[dict]:
-    """Percentile-normalise the 10 category score columns within each city."""
+    """Percentile-normalise the 10 category score columns within each city.
+
+    Mutates the dicts in `scored` in place; do not retain references to the
+    input after calling.
+    """
     by_city: dict[str, list[dict]] = defaultdict(list)
     for row in scored:
         by_city[row["city"] or ""].append(row)
@@ -177,7 +181,7 @@ async def main() -> None:
             for r in rows
         ]
         scored = await asyncio.gather(*tasks)
-        scored = normalise_scores(list(scored))   # ← add this line
+        scored = normalise_scores(list(scored))
         log.info("Scored %d FSAs, writing to fsa_scores...", len(scored))
 
         # TRUNCATE + INSERT in one transaction (atomic swap)
