@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import sys
 from pathlib import Path
@@ -49,26 +50,20 @@ RADII: dict[str, int] = {
     "schools": 1500, "childcare": 1000, "health": 2000, "recreation": 1000, "parks": 1000,
 }
 
-CATEGORY_TAGS: dict[str, list[str]] = {
-    "groceries":  ["supermarket", "convenience", "pharmacy"],
-    "dining":     ["restaurant", "cafe", "fast_food"],
-    "nightlife":  ["bar", "nightclub", "cinema", "theatre"],
-    "schools":    ["school"],
-    "childcare":  ["childcare", "kindergarten"],
-    "health":     ["hospital", "clinic", "doctors", "dentist"],
-    "recreation": ["fitness_centre", "community_centre", "library", "sports_centre"],
-    "parks":      ["park", "nature_reserve", "dog_park"],
-}
-
 POI_CATS = ["groceries", "dining", "nightlife", "schools", "childcare", "health", "recreation", "parks"]
 
 # ── Scoring math ──────────────────────────────────────────────────────────────
+
+def log_score(count: float, expected: float) -> int:
+    """Log-curve POI count → 0-100 score. Returns ~70 at the expected count."""
+    return min(round(70 * math.log(count + 1) / math.log(expected + 1)), 100)
+
 
 def compute_category_scores(raw: dict[str, int | float]) -> dict[str, int]:
     """Convert raw counts/rates to 0–100 scores."""
     scores: dict[str, int] = {}
     for cat in POI_CATS + ["transit"]:
-        scores[cat] = round(min(raw[cat] / EXPECTED[cat], 1.0) * 100)
+        scores[cat] = log_score(raw[cat], EXPECTED[cat])
     crime_rate = raw["safety"]
     scores["safety"] = round(max(0.0, min(1.0 - crime_rate / 15000.0, 1.0)) * 100)
     return scores
@@ -95,9 +90,9 @@ async def fetch_raw_counts(conn: asyncpg.Connection, lat: float, lng: float, fsa
     for cat in POI_CATS:
         raw[cat] = await conn.fetchval(
             """SELECT COUNT(*) FROM poi_points
-               WHERE category = ANY($3::text[])
+               WHERE category = $3
                AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography, $4)""",
-            lat, lng, CATEGORY_TAGS[cat], RADII[cat],
+            lat, lng, cat, RADII[cat],
         )
     row = await conn.fetchrow(
         """SELECT AVG(rate_per_100k) AS avg_rate FROM crime_stats

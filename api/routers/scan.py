@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from db.connection import get_pool
 from db.queries import get_all_category_scores
 from geocoding import resolve_postal
-from scoring.engine import compute_overall, score_colour, raw_score, invert_crime_score, generate_verdict
+from scoring.engine import compute_overall, score_colour, log_score, invert_crime_score, generate_verdict
 from scoring.weights import WEIGHTS, EXPECTED
 
 router = APIRouter()
@@ -97,7 +97,7 @@ async def scan_neighbourhood(
     category_scores: dict[str, int] = {}
     for cat in ["transit", "groceries", "dining", "nightlife", "schools",
                 "childcare", "health", "recreation", "parks"]:
-        category_scores[cat] = raw_score(raw_counts[cat], EXPECTED[cat])
+        category_scores[cat] = log_score(raw_counts[cat], EXPECTED[cat])
     category_scores["safety"] = invert_crime_score(raw_counts["safety"])
 
     # Persona-weighted overall scores

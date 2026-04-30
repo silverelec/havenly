@@ -42,3 +42,21 @@ def test_compute_persona_scores_weights_sum_to_100():
     assert all(0 <= v <= 100 for v in persona_scores.values())
     # family weights schools (0.20) + childcare (0.15) heavily → higher family score
     assert persona_scores["family"] > persona_scores["solo"]
+
+
+def test_log_score_at_expected_returns_70():
+    """At exactly the expected count, log_score must return 70."""
+    from score_fsa import log_score
+    assert log_score(5, 5) == 70
+
+
+def test_log_score_zero_input_returns_0():
+    """Zero POIs → score of 0."""
+    from score_fsa import log_score
+    assert log_score(0, 5) == 0
+
+
+def test_log_score_large_count_caps_at_100():
+    """log_score never exceeds 100 for any count."""
+    from score_fsa import log_score
+    assert log_score(10_000, 5) == 100
