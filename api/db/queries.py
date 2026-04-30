@@ -117,7 +117,7 @@ async def get_all_category_scores(
         "groceries", "dining", "nightlife", "schools",
         "childcare", "health", "recreation", "parks",
     ]
-    raw: dict[str, int | float] = {}
+    raw: dict[str, int | float | tuple[float, float]] = {}
     raw["transit"] = await count_transit_stops(conn, lat, lng, RADII["transit"])
     for cat in POI_CATS:
         raw[cat] = await count_pois_in_radius(conn, lat, lng, cat, RADII[cat])
