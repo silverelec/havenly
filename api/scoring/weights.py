@@ -51,7 +51,7 @@ WEIGHTS: dict[str, dict[str, float]] = {
     },
 }
 
-# Expected POI counts for 100-point score per category
+# Expected POI counts for 0-100 log_score per category (safety excluded — not a POI count)
 EXPECTED: dict[str, float] = {
     "transit":    5.0,  # weighted transit points (subway=3.0, bus=1.0, other=0.5)
     "groceries":  3,
@@ -62,5 +62,4 @@ EXPECTED: dict[str, float] = {
     "health":     6,
     "recreation": 4,
     "parks":      3,
-    "safety":     1,
 }
