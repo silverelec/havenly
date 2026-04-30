@@ -12,6 +12,7 @@ import logging
 import math
 import os
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 import asyncpg
@@ -75,6 +76,31 @@ def compute_persona_scores(cat_scores: dict[str, int]) -> dict[str, int]:
         persona: round(sum(cat_scores.get(cat, 0) * w for cat, w in weights.items()))
         for persona, weights in WEIGHTS.items()
     }
+
+
+_CAT_COLS = [
+    "transit_score", "groceries_score", "dining_score", "nightlife_score",
+    "schools_score", "childcare_score", "health_score", "recreation_score",
+    "parks_score", "safety_score",
+]
+
+
+def normalise_scores(scored: list[dict]) -> list[dict]:
+    """Percentile-normalise the 10 category score columns within each city."""
+    by_city: dict[str, list[dict]] = defaultdict(list)
+    for row in scored:
+        by_city[row["city"] or ""].append(row)
+
+    result: list[dict] = []
+    for city_rows in by_city.values():
+        n = len(city_rows)
+        for col in _CAT_COLS:
+            raw_vals = [r[col] for r in city_rows]
+            for row in city_rows:
+                lower_count = sum(1 for v in raw_vals if v < row[col])
+                row[col] = round(lower_count / n * 100)
+        result.extend(city_rows)
+    return result
 
 
 # ── DB queries ────────────────────────────────────────────────────────────────
@@ -151,6 +177,7 @@ async def main() -> None:
             for r in rows
         ]
         scored = await asyncio.gather(*tasks)
+        scored = normalise_scores(list(scored))   # ← add this line
         log.info("Scored %d FSAs, writing to fsa_scores...", len(scored))
 
         # TRUNCATE + INSERT in one transaction (atomic swap)

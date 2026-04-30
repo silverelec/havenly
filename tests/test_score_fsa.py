@@ -60,3 +60,38 @@ def test_log_score_large_count_caps_at_100():
     """log_score never exceeds 100 for any count."""
     from score_fsa import log_score
     assert log_score(10_000, 5) == 100
+
+
+def test_normalise_scores_by_city():
+    """Normalises 10 category scores to city-level percentiles; persona scores untouched."""
+    from score_fsa import normalise_scores
+
+    def _row(fsa, city, transit, solo=70):
+        return {
+            "fsa": fsa, "city": city,
+            "transit_score": transit, "groceries_score": 50,
+            "dining_score": 50, "nightlife_score": 50, "schools_score": 50,
+            "childcare_score": 50, "health_score": 50, "recreation_score": 50,
+            "parks_score": 50, "safety_score": 50,
+            "solo_score": solo, "family_score": 65, "couple_score": 68,
+            "retiree_score": 62, "overall_score": 66,
+        }
+
+    rows = [
+        _row("V1A", "Vancouver", transit=20, solo=70),
+        _row("V1B", "Vancouver", transit=50, solo=80),
+        _row("V1C", "Vancouver", transit=80, solo=60),
+        _row("V9A", "Victoria", transit=30, solo=55),
+    ]
+    result = normalise_scores(rows)
+    by_fsa = {r["fsa"]: r for r in result}
+
+    # transit: [20,50,80] within Vancouver
+    assert by_fsa["V1A"]["transit_score"] == 0   # 0 below → 0/3*100 = 0
+    assert by_fsa["V1B"]["transit_score"] == 33  # 1 below → round(1/3*100) = 33
+    assert by_fsa["V1C"]["transit_score"] == 67  # 2 below → round(2/3*100) = 67
+    # Victoria FSA normalised independently (1 FSA → always 0)
+    assert by_fsa["V9A"]["transit_score"] == 0
+    # Persona scores must NOT be altered
+    assert by_fsa["V1A"]["solo_score"] == 70
+    assert by_fsa["V1B"]["solo_score"] == 80
