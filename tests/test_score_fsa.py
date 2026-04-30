@@ -6,7 +6,7 @@ from score_fsa import compute_category_scores, compute_persona_scores
 
 
 def test_compute_category_scores_caps_at_100():
-    """raw_score never exceeds 100 even with huge POI counts."""
+    """log_score never exceeds 100 even with huge POI counts."""
     raw = {
         "transit": 999, "groceries": 999, "dining": 999, "nightlife": 999,
         "schools": 999, "childcare": 999, "health": 999, "recreation": 999,
