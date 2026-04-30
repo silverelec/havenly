@@ -58,7 +58,9 @@ async def count_transit_stops(
     return await conn.fetchval(
         """
         SELECT COALESCE(SUM(
-            1.0 - ST_Distance(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography) / $3
+            CASE WHEN route_type IN (0,1,2) THEN 3.0
+                 WHEN route_type = 3        THEN 1.0
+                 ELSE 0.5 END
         ), 0)
         FROM transit_stops
         WHERE ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography, $3)

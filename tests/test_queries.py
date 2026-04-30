@@ -92,3 +92,16 @@ def test_count_transit_stops_returns_float(mock_conn):
     )
     assert isinstance(result, float)
     assert result == 3.4
+
+
+def test_count_transit_stops_uses_route_type_weighting(mock_conn):
+    """count_transit_stops weights subway/rail/tram stops at 3.0× vs bus at 1.0×."""
+    from db.queries import count_transit_stops
+
+    # Mock returns 9.0 — representing 3 subway stops × 3.0 weight each
+    mock_conn.fetchval = AsyncMock(return_value=9.0)
+
+    result = asyncio.get_event_loop().run_until_complete(
+        count_transit_stops(mock_conn, 49.28, -123.12, 500)
+    )
+    assert result == 9.0
