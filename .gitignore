@@ -1,0 +1,8 @@
+.worktrees/
+.env
+api/.env
+*.pyc
+__pycache__/
+api/.venv/
+.tmp/
+*.zip
