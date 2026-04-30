@@ -20,18 +20,6 @@ RADII: dict[str, int] = {
     "parks":      1000,
 }
 
-# OSM tags per category (used in poi_points.category column after ETL)
-CATEGORY_TAGS: dict[str, list[str]] = {
-    "groceries":  ["supermarket", "convenience", "pharmacy"],
-    "dining":     ["restaurant", "cafe", "fast_food"],
-    "nightlife":  ["bar", "nightclub", "cinema", "theatre"],
-    "schools":    ["school"],
-    "childcare":  ["childcare", "kindergarten"],
-    "health":     ["hospital", "clinic", "doctors", "dentist"],
-    "recreation": ["fitness_centre", "community_centre", "library", "sports_centre"],
-    "parks":      ["park", "nature_reserve", "dog_park"],
-}
-
 
 async def get_postal_centroid(conn: asyncpg.Connection, postal: str) -> dict | None:
     row = await conn.fetchrow(
@@ -45,20 +33,20 @@ async def count_pois_in_radius(
     conn: asyncpg.Connection,
     lat: float,
     lng: float,
-    categories: list[str],
+    category: str,
     radius_m: int,
-) -> int:
-    placeholders = ", ".join(f"${i+3}" for i in range(len(categories)))
-    query = f"""
-        SELECT COUNT(*) FROM poi_points
-        WHERE category = ANY(ARRAY[{placeholders}])
-        AND ST_DWithin(
-            geom,
-            ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography,
-            ${ len(categories) + 3 }
-        )
-    """
-    return await conn.fetchval(query, lat, lng, *categories, radius_m)
+) -> float:
+    return await conn.fetchval(
+        """
+        SELECT COALESCE(SUM(
+            1.0 - ST_Distance(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography) / $4
+        ), 0)
+        FROM poi_points
+        WHERE category = $3
+        AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography, $4)
+        """,
+        lat, lng, category, float(radius_m),
+    )
 
 
 async def count_transit_stops(
@@ -66,17 +54,16 @@ async def count_transit_stops(
     lat: float,
     lng: float,
     radius_m: int = 500,
-) -> int:
+) -> float:
     return await conn.fetchval(
         """
-        SELECT COUNT(*) FROM transit_stops
-        WHERE ST_DWithin(
-            geom,
-            ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography,
-            $3
-        )
+        SELECT COALESCE(SUM(
+            1.0 - ST_Distance(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography) / $3
+        ), 0)
+        FROM transit_stops
+        WHERE ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography, $3)
         """,
-        lat, lng, radius_m,
+        lat, lng, float(radius_m),
     )
 
 
@@ -113,7 +100,7 @@ async def get_all_category_scores(
     raw: dict[str, int | float] = {}
     raw["transit"] = await count_transit_stops(conn, lat, lng, RADII["transit"])
     for cat in POI_CATS:
-        raw[cat] = await count_pois_in_radius(conn, lat, lng, CATEGORY_TAGS[cat], RADII[cat])
+        raw[cat] = await count_pois_in_radius(conn, lat, lng, cat, RADII[cat])
     raw["safety"] = await get_crime_rate(conn, fsa)
     return raw
 

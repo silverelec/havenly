@@ -66,3 +66,16 @@ def test_get_fsa_scores_by_city_rejects_invalid_persona(mock_conn):
         asyncio.get_event_loop().run_until_complete(
             get_fsa_scores_by_city(mock_conn, "Vancouver", "hacker'; DROP TABLE--", limit=5)
         )
+
+
+def test_count_pois_in_radius_returns_float(mock_conn):
+    """count_pois_in_radius returns float (distance-weighted sum, not int count)."""
+    from db.queries import count_pois_in_radius
+
+    mock_conn.fetchval = AsyncMock(return_value=2.7)
+
+    result = asyncio.get_event_loop().run_until_complete(
+        count_pois_in_radius(mock_conn, 49.28, -123.12, "groceries", 800)
+    )
+    assert isinstance(result, float)
+    assert result == 2.7

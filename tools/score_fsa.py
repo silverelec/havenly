@@ -113,16 +113,22 @@ async def fetch_raw_counts(conn: asyncpg.Connection, lat: float, lng: float, fsa
     """Run all 10 scoring queries sequentially on one connection."""
     raw: dict[str, int | float] = {}
     raw["transit"] = await conn.fetchval(
-        """SELECT COUNT(*) FROM transit_stops
+        """SELECT COALESCE(SUM(
+               1.0 - ST_Distance(geom, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography) / $3
+           ), 0)
+           FROM transit_stops
            WHERE ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography, $3)""",
-        lat, lng, RADII["transit"],
+        lat, lng, float(RADII["transit"]),
     )
     for cat in POI_CATS:
         raw[cat] = await conn.fetchval(
-            """SELECT COUNT(*) FROM poi_points
+            """SELECT COALESCE(SUM(
+                   1.0 - ST_Distance(geom, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography) / $4
+               ), 0)
+               FROM poi_points
                WHERE category = $3
                AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography, $4)""",
-            lat, lng, cat, RADII[cat],
+            lat, lng, cat, float(RADII[cat]),
         )
     row = await conn.fetchrow(
         """SELECT AVG(rate_per_100k) AS avg_rate FROM crime_stats
