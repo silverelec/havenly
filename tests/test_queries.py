@@ -79,3 +79,16 @@ def test_count_pois_in_radius_returns_float(mock_conn):
     )
     assert isinstance(result, float)
     assert result == 2.7
+
+
+def test_count_transit_stops_returns_float(mock_conn):
+    """count_transit_stops returns float (distance-weighted sum, not int count)."""
+    from db.queries import count_transit_stops
+
+    mock_conn.fetchval = AsyncMock(return_value=3.4)
+
+    result = asyncio.get_event_loop().run_until_complete(
+        count_transit_stops(mock_conn, 49.28, -123.12, 500)
+    )
+    assert isinstance(result, float)
+    assert result == 3.4
