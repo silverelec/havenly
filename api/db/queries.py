@@ -69,18 +69,36 @@ async def count_transit_stops(
     )
 
 
-async def get_crime_rate(conn: asyncpg.Connection, fsa: str) -> float:
-    """Returns average crime rate per 100k for FSA (latest year)."""
+async def get_violent_crime_rate(conn: asyncpg.Connection, fsa: str) -> float:
     row = await conn.fetchrow(
         """
-        SELECT AVG(rate_per_100k) as avg_rate
+        SELECT AVG(rate_per_100k) AS avg_rate
         FROM crime_stats
         WHERE fsa = $1
         AND year = (SELECT MAX(year) FROM crime_stats WHERE fsa = $1)
+        AND (incident_type ILIKE '%assault%'
+             OR incident_type ILIKE '%robbery%'
+             OR incident_type ILIKE '%homicide%')
         """,
         fsa.upper(),
     )
-    return float(row["avg_rate"]) if row and row["avg_rate"] else 5000.0
+    return float(row["avg_rate"]) if row and row["avg_rate"] else 800.0
+
+
+async def get_property_crime_rate(conn: asyncpg.Connection, fsa: str) -> float:
+    row = await conn.fetchrow(
+        """
+        SELECT AVG(rate_per_100k) AS avg_rate
+        FROM crime_stats
+        WHERE fsa = $1
+        AND year = (SELECT MAX(year) FROM crime_stats WHERE fsa = $1)
+        AND (incident_type ILIKE '%theft%'
+             OR incident_type ILIKE '%break%'
+             OR incident_type ILIKE '%vehicle%')
+        """,
+        fsa.upper(),
+    )
+    return float(row["avg_rate"]) if row and row["avg_rate"] else 4000.0
 
 
 async def get_all_category_scores(
@@ -88,12 +106,12 @@ async def get_all_category_scores(
     lat: float,
     lng: float,
     fsa: str,
-) -> dict[str, int | float]:
+) -> dict[str, int | float | tuple[float, float]]:
     """
     Runs all 10 scoring queries sequentially on one connection.
     Returns raw counts (not 0–100 scores) so callers can apply their own scaling.
     Keys: transit, groceries, dining, nightlife, schools, childcare,
-          health, recreation, parks, safety (crime rate per 100k).
+          health, recreation, parks, safety (tuple of violent_rate, property_rate).
     """
     POI_CATS = [
         "groceries", "dining", "nightlife", "schools",
@@ -103,7 +121,10 @@ async def get_all_category_scores(
     raw["transit"] = await count_transit_stops(conn, lat, lng, RADII["transit"])
     for cat in POI_CATS:
         raw[cat] = await count_pois_in_radius(conn, lat, lng, cat, RADII[cat])
-    raw["safety"] = await get_crime_rate(conn, fsa)
+    raw["safety"] = (
+        await get_violent_crime_rate(conn, fsa),
+        await get_property_crime_rate(conn, fsa),
+    )
     return raw
 
 

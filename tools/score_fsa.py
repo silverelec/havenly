@@ -40,6 +40,13 @@ WEIGHTS: dict[str, dict[str, float]] = {
                 "parks": 0.05, "safety": 0.10},
 }
 
+CRIME_WEIGHTS: dict[str, dict[str, float]] = {
+    "family":  {"violent": 0.80, "property": 0.20},
+    "solo":    {"violent": 0.40, "property": 0.60},
+    "couple":  {"violent": 0.40, "property": 0.60},
+    "retiree": {"violent": 0.80, "property": 0.20},
+}
+
 EXPECTED: dict[str, float] = {
     "transit": 5.0, "groceries": 3, "dining": 20, "nightlife": 8,
     "schools": 4, "childcare": 3, "health": 6, "recreation": 4,
@@ -60,22 +67,36 @@ def log_score(count: float, expected: float) -> int:
     return min(round(70 * math.log(count + 1) / math.log(expected + 1)), 100)
 
 
-def compute_category_scores(raw: dict[str, int | float]) -> dict[str, int]:
-    """Convert raw counts/rates to 0–100 scores."""
+def invert_crime_score(rate_per_100k: float, max_rate: float) -> int:
+    return round(max(0, min(1 - rate_per_100k / max_rate, 1.0)) * 100)
+
+
+def combined_crime_score(violent_rate: float, property_rate: float, persona: str) -> int:
+    v = invert_crime_score(violent_rate, max_rate=2000)
+    p = invert_crime_score(property_rate, max_rate=8000)
+    cw = CRIME_WEIGHTS[persona]
+    return round(cw["violent"] * v + cw["property"] * p)
+
+
+def compute_category_scores(raw: dict) -> dict[str, int]:
+    """Convert raw POI counts to 0–100 scores. Safety excluded (handled per-persona)."""
     scores: dict[str, int] = {}
     for cat in POI_CATS + ["transit"]:
         scores[cat] = log_score(raw[cat], EXPECTED[cat])
-    crime_rate = raw["safety"]
-    scores["safety"] = round(max(0.0, min(1.0 - crime_rate / 15000.0, 1.0)) * 100)
     return scores
 
 
-def compute_persona_scores(cat_scores: dict[str, int]) -> dict[str, int]:
-    """Compute one weighted score per persona."""
-    return {
-        persona: round(sum(cat_scores.get(cat, 0) * w for cat, w in weights.items()))
-        for persona, weights in WEIGHTS.items()
-    }
+def compute_persona_scores(
+    cat_scores: dict[str, int],
+    violent_rate: float,
+    property_rate: float,
+) -> dict[str, int]:
+    result = {}
+    for persona, weights in WEIGHTS.items():
+        safety = combined_crime_score(violent_rate, property_rate, persona)
+        full = {**cat_scores, "safety": safety}
+        result[persona] = round(sum(full.get(cat, 0) * w for cat, w in weights.items()))
+    return result
 
 
 _CAT_COLS = [
@@ -132,12 +153,26 @@ async def fetch_raw_counts(conn: asyncpg.Connection, lat: float, lng: float, fsa
                AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography, $4)""",
             lat, lng, cat, float(RADII[cat]),
         )
-    row = await conn.fetchrow(
+    violent_row = await conn.fetchrow(
         """SELECT AVG(rate_per_100k) AS avg_rate FROM crime_stats
-           WHERE fsa = $1 AND year = (SELECT MAX(year) FROM crime_stats WHERE fsa = $1)""",
+           WHERE fsa = $1
+           AND year = (SELECT MAX(year) FROM crime_stats WHERE fsa = $1)
+           AND (incident_type ILIKE '%assault%' OR incident_type ILIKE '%robbery%'
+                OR incident_type ILIKE '%homicide%')""",
         fsa.upper(),
     )
-    raw["safety"] = float(row["avg_rate"]) if row and row["avg_rate"] else 5000.0
+    property_row = await conn.fetchrow(
+        """SELECT AVG(rate_per_100k) AS avg_rate FROM crime_stats
+           WHERE fsa = $1
+           AND year = (SELECT MAX(year) FROM crime_stats WHERE fsa = $1)
+           AND (incident_type ILIKE '%theft%' OR incident_type ILIKE '%break%'
+                OR incident_type ILIKE '%vehicle%')""",
+        fsa.upper(),
+    )
+    raw["safety"] = (
+        float(violent_row["avg_rate"]) if violent_row and violent_row["avg_rate"] else 800.0,
+        float(property_row["avg_rate"]) if property_row and property_row["avg_rate"] else 4000.0,
+    )
     return raw
 
 
@@ -157,12 +192,15 @@ async def score_one_fsa(
     async with sem:
         async with pool.acquire() as conn:
             raw = await fetch_raw_counts(conn, lat, lng, fsa)
+    violent_rate, property_rate = raw["safety"]
     cat_scores = compute_category_scores(raw)
-    persona_scores = compute_persona_scores(cat_scores)
+    persona_scores = compute_persona_scores(cat_scores, violent_rate, property_rate)
+    family_safety = combined_crime_score(violent_rate, property_rate, "family")
     overall = round(sum(persona_scores.values()) / len(persona_scores))
     return {
         "fsa": fsa, "city": city, "lat": lat, "lng": lng,
         **{f"{cat}_score": score for cat, score in cat_scores.items()},
+        "safety_score": family_safety,
         **{f"{persona}_score": score for persona, score in persona_scores.items()},
         "overall_score": overall,
     }

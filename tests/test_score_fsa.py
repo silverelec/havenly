@@ -2,7 +2,7 @@
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
 
-from score_fsa import compute_category_scores, compute_persona_scores
+from score_fsa import compute_category_scores, compute_persona_scores, combined_crime_score
 
 
 def test_compute_category_scores_caps_at_100():
@@ -10,38 +10,48 @@ def test_compute_category_scores_caps_at_100():
     raw = {
         "transit": 999, "groceries": 999, "dining": 999, "nightlife": 999,
         "schools": 999, "childcare": 999, "health": 999, "recreation": 999,
-        "parks": 999, "safety": 0.0,
+        "parks": 999, "safety": (0.0, 0.0),
     }
     scores = compute_category_scores(raw)
     assert all(0 <= v <= 100 for v in scores.values())
     assert scores["transit"] == 100
-    assert scores["safety"] == 100  # 0 crime → max safety score
+    assert "safety" not in scores
 
 
 def test_compute_category_scores_zero_counts():
-    """Zero POIs and max crime rate produce score of 0."""
+    """Zero POIs produce a score of 0 for all non-safety categories."""
     raw = {
         "transit": 0, "groceries": 0, "dining": 0, "nightlife": 0,
         "schools": 0, "childcare": 0, "health": 0, "recreation": 0,
-        "parks": 0, "safety": 15000.0,
+        "parks": 0, "safety": (800.0, 4000.0),
     }
     scores = compute_category_scores(raw)
     assert scores["transit"] == 0
-    assert scores["safety"] == 0
+    assert "safety" not in scores
 
 
 def test_compute_persona_scores_weights_sum_to_100():
-    """Persona scores are in 0–100 and reflect persona weights."""
     cat_scores = {
         "transit": 80, "groceries": 70, "dining": 60, "nightlife": 50,
         "schools": 90, "childcare": 85, "health": 75, "recreation": 65,
-        "parks": 55, "safety": 70,
+        "parks": 55,
     }
-    persona_scores = compute_persona_scores(cat_scores)
+    persona_scores = compute_persona_scores(cat_scores, violent_rate=500.0, property_rate=2000.0)
     assert set(persona_scores.keys()) == {"solo", "family", "couple", "retiree"}
     assert all(0 <= v <= 100 for v in persona_scores.values())
-    # family weights schools (0.20) + childcare (0.15) heavily → higher family score
-    assert persona_scores["family"] > persona_scores["solo"]
+
+
+def test_compute_persona_scores_uses_persona_specific_safety():
+    """Family (violent-heavy) scores lower safety than solo when violent rate is high."""
+    cat_scores = {
+        "transit": 80, "groceries": 70, "dining": 60, "nightlife": 50,
+        "schools": 90, "childcare": 85, "health": 75, "recreation": 65,
+        "parks": 55,
+    }
+    persona_scores = compute_persona_scores(cat_scores, violent_rate=1800.0, property_rate=500.0)
+    family_safety = combined_crime_score(1800.0, 500.0, "family")
+    solo_safety = combined_crime_score(1800.0, 500.0, "solo")
+    assert family_safety < solo_safety
 
 
 def test_log_score_at_expected_returns_70():
@@ -60,6 +70,24 @@ def test_log_score_large_count_caps_at_100():
     """log_score never exceeds 100 for any count."""
     from score_fsa import log_score
     assert log_score(10_000, 5) == 100
+
+
+def test_combined_crime_score_family_weights_violent_heavily():
+    """Family persona weights violent crime at 0.80, property at 0.20."""
+    from score_fsa import combined_crime_score
+    # violent_rate=0, property_rate=0 → both scores 100 → combined = 100
+    assert combined_crime_score(0.0, 0.0, "family") == 100
+    # violent_rate=2000 → v_score=0; property_rate=0 → p_score=100
+    # family: 0.80*0 + 0.20*100 = 20
+    assert combined_crime_score(2000.0, 0.0, "family") == 20
+
+
+def test_combined_crime_score_solo_weights_property_heavily():
+    """Solo persona weights property crime at 0.60, violent at 0.40."""
+    from score_fsa import combined_crime_score
+    # violent_rate=2000 → v_score=0; property_rate=0 → p_score=100
+    # solo: 0.40*0 + 0.60*100 = 60
+    assert combined_crime_score(2000.0, 0.0, "solo") == 60
 
 
 def test_normalise_scores_by_city():

@@ -51,6 +51,13 @@ WEIGHTS: dict[str, dict[str, float]] = {
     },
 }
 
+CRIME_WEIGHTS: dict[str, dict[str, float]] = {
+    "family":  {"violent": 0.80, "property": 0.20},
+    "solo":    {"violent": 0.40, "property": 0.60},
+    "couple":  {"violent": 0.40, "property": 0.60},
+    "retiree": {"violent": 0.80, "property": 0.20},
+}
+
 # Expected POI counts for 0-100 log_score per category (safety excluded — not a POI count)
 EXPECTED: dict[str, float] = {
     "transit":    5.0,  # weighted transit points (subway=3.0, bus=1.0, other=0.5)

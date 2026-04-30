@@ -12,7 +12,7 @@ FAKE_CENTROID = {"lat": 49.28, "lng": -123.12, "city": "Vancouver"}
 FAKE_RAW = {
     "transit": 4, "groceries": 3, "dining": 12, "nightlife": 5,
     "schools": 2, "childcare": 1, "health": 4, "recreation": 3,
-    "parks": 2, "safety": 3000.0,
+    "parks": 2, "safety": (400.0, 2500.0),
 }
 
 

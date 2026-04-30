@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from db.connection import get_pool
 from db.queries import get_all_category_scores
 from geocoding import resolve_postal
-from scoring.engine import compute_overall, score_colour, log_score, invert_crime_score, generate_verdict
+from scoring.engine import compute_overall, score_colour, log_score, invert_crime_score, combined_crime_score, generate_verdict
 from scoring.weights import WEIGHTS, EXPECTED
 
 router = APIRouter()
@@ -93,16 +93,23 @@ async def scan_neighbourhood(
         centroid = await resolve_postal(conn, postal_clean)
         raw_counts = await get_all_category_scores(conn, centroid["lat"], centroid["lng"], fsa)
 
-    # Convert raw counts to 0–100 category scores
+    # Non-safety category scores (same for all personas)
     category_scores: dict[str, int] = {}
     for cat in ["transit", "groceries", "dining", "nightlife", "schools",
                 "childcare", "health", "recreation", "parks"]:
         category_scores[cat] = log_score(raw_counts[cat], EXPECTED[cat])
-    category_scores["safety"] = invert_crime_score(raw_counts["safety"])
 
-    # Persona-weighted overall scores
-    persona_scores = {p: compute_overall(category_scores, p) for p in PERSONAS}
+    violent_rate, property_rate = raw_counts["safety"]
+
+    # Persona-weighted overall scores (safety is persona-specific)
+    persona_scores: dict[str, int] = {}
+    for p in PERSONAS:
+        p_cat_scores = {**category_scores, "safety": combined_crime_score(violent_rate, property_rate, p)}
+        persona_scores[p] = compute_overall(p_cat_scores, p)
     overall = persona_scores[persona]
+
+    # Safety score for the requested persona (used in category display)
+    category_scores["safety"] = combined_crime_score(violent_rate, property_rate, persona)
 
     # Best/worst among categories that have non-zero weight for this persona
     weights = WEIGHTS[persona]
@@ -116,7 +123,9 @@ async def scan_neighbourhood(
         cat_id = meta["id"]
         score = category_scores[cat_id]
         if cat_id == "safety":
-            annotation = f"Safety score: {score}/100"
+            v_score = invert_crime_score(violent_rate, max_rate=2000)
+            p_score = invert_crime_score(property_rate, max_rate=8000)
+            annotation = f"Violent: {v_score} · Property: {p_score}"
         else:
             annotation = f"{int(raw_counts[cat_id])} nearby"
         categories.append(CategoryResult(

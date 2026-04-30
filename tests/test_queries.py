@@ -22,7 +22,7 @@ def test_get_all_category_scores_returns_all_keys(mock_conn):
 
     mock_conn.fetchval = fake_fetchval
 
-    # get_crime_rate uses fetchrow — return a mapping with avg_rate
+    # get_violent_crime_rate and get_property_crime_rate each use fetchrow
     mock_conn.fetchrow = AsyncMock(return_value={"avg_rate": 2000.0})
 
     result = asyncio.get_event_loop().run_until_complete(
@@ -35,7 +35,7 @@ def test_get_all_category_scores_returns_all_keys(mock_conn):
     }
     assert set(result.keys()) == expected_keys
     assert result["transit"] == 5
-    assert result["safety"] == 2000.0
+    assert result["safety"] == (2000.0, 2000.0)
 
 
 def test_get_fsa_scores_by_city_returns_list(mock_conn):
@@ -92,6 +92,28 @@ def test_count_transit_stops_returns_float(mock_conn):
     )
     assert isinstance(result, float)
     assert result == 3.4
+
+
+def test_get_violent_crime_rate_returns_float(mock_conn):
+    """get_violent_crime_rate returns float from avg_rate, defaults to 800.0."""
+    from db.queries import get_violent_crime_rate
+
+    mock_conn.fetchrow = AsyncMock(return_value={"avg_rate": 450.0})
+    result = asyncio.get_event_loop().run_until_complete(
+        get_violent_crime_rate(mock_conn, "V6B")
+    )
+    assert result == 450.0
+
+
+def test_get_property_crime_rate_defaults_to_4000_when_no_data(mock_conn):
+    """get_property_crime_rate returns 4000.0 default when no matching rows."""
+    from db.queries import get_property_crime_rate
+
+    mock_conn.fetchrow = AsyncMock(return_value={"avg_rate": None})
+    result = asyncio.get_event_loop().run_until_complete(
+        get_property_crime_rate(mock_conn, "V6B")
+    )
+    assert result == 4000.0
 
 
 def test_count_transit_stops_uses_route_type_weighting(mock_conn):

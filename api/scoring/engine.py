@@ -2,7 +2,7 @@
 
 import math
 
-from scoring.weights import WEIGHTS
+from scoring.weights import WEIGHTS, CRIME_WEIGHTS
 
 
 def compute_overall(category_scores: dict[str, float], persona: str) -> float:
@@ -28,6 +28,14 @@ def log_score(count: float, expected: float) -> int:
 def invert_crime_score(rate_per_100k: float, max_rate: float = 15000) -> int:
     """Lower crime rate → higher score."""
     return round(max(0, min(1 - rate_per_100k / max_rate, 1.0)) * 100)
+
+
+def combined_crime_score(violent_rate: float, property_rate: float, persona: str) -> int:
+    """Persona-weighted blend of violent and property crime scores."""
+    v = invert_crime_score(violent_rate, max_rate=2000)
+    p = invert_crime_score(property_rate, max_rate=8000)
+    cw = CRIME_WEIGHTS[persona]
+    return round(cw["violent"] * v + cw["property"] * p)
 
 
 def generate_verdict(overall: int, persona: str, best: str, worst: str) -> str:
