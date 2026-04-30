@@ -84,7 +84,12 @@ async def count_pois_multiband(
     lng: float,
     category: str,
 ) -> float:
-    """Weighted POI count across distance bands. Inner band exclusive to avoid double-counting."""
+    """Weighted POI count across distance bands. Inner band exclusive to avoid double-counting.
+
+    Uses COUNT(*) rather than a distance-weighted SUM because the band weights (1.0/0.6/0.3)
+    already encode the distance gradient — adding intra-band decay would double-penalise
+    mid-band POIs.
+    """
     bands = RADII_BANDS[category]
     total = 0.0
     for i, (radius, weight) in enumerate(bands):

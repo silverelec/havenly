@@ -63,7 +63,7 @@ RADII_BANDS: dict[str, list[tuple[int, float]]] = {
     "parks":     [(300, 1.0), (600, 0.6), (1000, 0.3)],
     "childcare": [(500, 1.0), (750, 0.6), (1000, 0.3)],
 }
-MULTIBAND_CATS = frozenset(RADII_BANDS)
+_MULTIBAND_CATS = frozenset(RADII_BANDS)
 
 POI_CATS = ["groceries", "dining", "nightlife", "schools", "childcare", "health", "recreation", "parks"]
 
@@ -138,7 +138,11 @@ def normalise_scores(scored: list[dict]) -> list[dict]:
 # ── DB queries ────────────────────────────────────────────────────────────────
 
 async def count_pois_multiband(conn: asyncpg.Connection, lat: float, lng: float, category: str) -> float:
-    """Weighted POI count across distance bands. Inner band exclusive to avoid double-counting."""
+    """Weighted POI count across distance bands. Inner band exclusive to avoid double-counting.
+
+    Uses COUNT(*) — band weights (1.0/0.6/0.3) encode the distance gradient, making
+    intra-band distance decay redundant.
+    """
     bands = RADII_BANDS[category]
     total = 0.0
     for i, (radius, weight) in enumerate(bands):
@@ -176,7 +180,7 @@ async def fetch_raw_counts(conn: asyncpg.Connection, lat: float, lng: float, fsa
         lat, lng, float(RADII["transit"]),
     )
     for cat in POI_CATS:
-        if cat in MULTIBAND_CATS:
+        if cat in _MULTIBAND_CATS:
             raw[cat] = await count_pois_multiband(conn, lat, lng, cat)
         else:
             raw[cat] = await conn.fetchval(
