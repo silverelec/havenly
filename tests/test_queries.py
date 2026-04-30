@@ -127,3 +127,20 @@ def test_count_transit_stops_uses_route_type_weighting(mock_conn):
         count_transit_stops(mock_conn, 49.28, -123.12, 500)
     )
     assert result == 9.0
+
+
+def test_count_pois_multiband_sums_weighted_bands(mock_conn):
+    """count_pois_multiband returns a weighted sum across distance bands."""
+    from db.queries import count_pois_multiband
+
+    # First fetchval (innermost band, r=300) returns 2 POIs
+    # Second fetchval (middle band, r=600 \ r=300) returns 3 POIs
+    # Third fetchval (outer band, r=800 \ r=600) returns 5 POIs
+    mock_conn.fetchval = AsyncMock(side_effect=[2.0, 3.0, 5.0])
+
+    result = asyncio.get_event_loop().run_until_complete(
+        count_pois_multiband(mock_conn, 49.28, -123.12, "groceries")
+    )
+    # bands: [(300, 1.0), (600, 0.6), (800, 0.3)]
+    # 2*1.0 + 3*0.6 + 5*0.3 = 2.0 + 1.8 + 1.5 = 5.3
+    assert abs(result - 5.3) < 0.01

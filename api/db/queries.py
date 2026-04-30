@@ -20,6 +20,15 @@ RADII: dict[str, int] = {
     "parks":      1000,
 }
 
+# Multi-band distance scoring for proximity-sensitive categories
+RADII_BANDS: dict[str, list[tuple[int, float]]] = {
+    "groceries": [(300, 1.0), (600, 0.6), (800, 0.3)],
+    "parks":     [(300, 1.0), (600, 0.6), (1000, 0.3)],
+    "childcare": [(500, 1.0), (750, 0.6), (1000, 0.3)],
+}
+
+_MULTIBAND_CATS = frozenset(RADII_BANDS)
+
 
 async def get_postal_centroid(conn: asyncpg.Connection, postal: str) -> dict | None:
     row = await conn.fetchrow(
@@ -67,6 +76,40 @@ async def count_transit_stops(
         """,
         lat, lng, float(radius_m),
     )
+
+
+async def count_pois_multiband(
+    conn: asyncpg.Connection,
+    lat: float,
+    lng: float,
+    category: str,
+) -> float:
+    """Weighted POI count across distance bands. Inner band exclusive to avoid double-counting."""
+    bands = RADII_BANDS[category]
+    total = 0.0
+    for i, (radius, weight) in enumerate(bands):
+        if i == 0:
+            val = await conn.fetchval(
+                """
+                SELECT COUNT(*) FROM poi_points
+                WHERE category = $3
+                AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography, $4)
+                """,
+                lat, lng, category, float(radius),
+            )
+        else:
+            inner = float(bands[i - 1][0])
+            val = await conn.fetchval(
+                """
+                SELECT COUNT(*) FROM poi_points
+                WHERE category = $3
+                AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography, $5)
+                AND NOT ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography, $4)
+                """,
+                lat, lng, category, inner, float(radius),
+            )
+        total += weight * float(val)
+    return total
 
 
 async def get_violent_crime_rate(conn: asyncpg.Connection, fsa: str) -> float:
@@ -120,7 +163,10 @@ async def get_all_category_scores(
     raw: dict[str, int | float | tuple[float, float]] = {}
     raw["transit"] = await count_transit_stops(conn, lat, lng, RADII["transit"])
     for cat in POI_CATS:
-        raw[cat] = await count_pois_in_radius(conn, lat, lng, cat, RADII[cat])
+        if cat in _MULTIBAND_CATS:
+            raw[cat] = await count_pois_multiband(conn, lat, lng, cat)
+        else:
+            raw[cat] = await count_pois_in_radius(conn, lat, lng, cat, RADII[cat])
     raw["safety"] = (
         await get_violent_crime_rate(conn, fsa),
         await get_property_crime_rate(conn, fsa),

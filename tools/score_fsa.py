@@ -58,6 +58,13 @@ RADII: dict[str, int] = {
     "schools": 1500, "childcare": 1000, "health": 2000, "recreation": 1000, "parks": 1000,
 }
 
+RADII_BANDS: dict[str, list[tuple[int, float]]] = {
+    "groceries": [(300, 1.0), (600, 0.6), (800, 0.3)],
+    "parks":     [(300, 1.0), (600, 0.6), (1000, 0.3)],
+    "childcare": [(500, 1.0), (750, 0.6), (1000, 0.3)],
+}
+MULTIBAND_CATS = frozenset(RADII_BANDS)
+
 POI_CATS = ["groceries", "dining", "nightlife", "schools", "childcare", "health", "recreation", "parks"]
 
 # ── Scoring math ──────────────────────────────────────────────────────────────
@@ -130,6 +137,31 @@ def normalise_scores(scored: list[dict]) -> list[dict]:
 
 # ── DB queries ────────────────────────────────────────────────────────────────
 
+async def count_pois_multiband(conn: asyncpg.Connection, lat: float, lng: float, category: str) -> float:
+    """Weighted POI count across distance bands. Inner band exclusive to avoid double-counting."""
+    bands = RADII_BANDS[category]
+    total = 0.0
+    for i, (radius, weight) in enumerate(bands):
+        if i == 0:
+            val = await conn.fetchval(
+                """SELECT COUNT(*) FROM poi_points
+                   WHERE category = $3
+                   AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography, $4)""",
+                lat, lng, category, float(radius),
+            )
+        else:
+            inner = float(bands[i - 1][0])
+            val = await conn.fetchval(
+                """SELECT COUNT(*) FROM poi_points
+                   WHERE category = $3
+                   AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography, $5)
+                   AND NOT ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography, $4)""",
+                lat, lng, category, inner, float(radius),
+            )
+        total += weight * float(val)
+    return total
+
+
 async def fetch_raw_counts(conn: asyncpg.Connection, lat: float, lng: float, fsa: str) -> dict:
     """Run all 10 scoring queries sequentially on one connection."""
     raw: dict[str, int | float] = {}
@@ -144,15 +176,18 @@ async def fetch_raw_counts(conn: asyncpg.Connection, lat: float, lng: float, fsa
         lat, lng, float(RADII["transit"]),
     )
     for cat in POI_CATS:
-        raw[cat] = await conn.fetchval(
-            """SELECT COALESCE(SUM(
-                   1.0 - ST_Distance(geom, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography) / $4
-               ), 0)
-               FROM poi_points
-               WHERE category = $3
-               AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography, $4)""",
-            lat, lng, cat, float(RADII[cat]),
-        )
+        if cat in MULTIBAND_CATS:
+            raw[cat] = await count_pois_multiband(conn, lat, lng, cat)
+        else:
+            raw[cat] = await conn.fetchval(
+                """SELECT COALESCE(SUM(
+                       1.0 - ST_Distance(geom, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography) / $4
+                   ), 0)
+                   FROM poi_points
+                   WHERE category = $3
+                   AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography, $4)""",
+                lat, lng, cat, float(RADII[cat]),
+            )
     violent_row = await conn.fetchrow(
         """SELECT AVG(rate_per_100k) AS avg_rate FROM crime_stats
            WHERE fsa = $1
