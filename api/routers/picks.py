@@ -84,7 +84,7 @@ async def get_picks(
     return [
         PickItem(
             rank=i + 1,
-            neighbourhood=f"{city_name} · {row['fsa']}",
+            neighbourhood=f"{city_name} \u00b7 {row['fsa']}",
             postal_prefix=row["fsa"],
             tags=_derive_tags(row),
             persona_score=row[f"{persona}_score"],

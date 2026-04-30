@@ -25,7 +25,7 @@ def log_score(count: float, expected: float) -> int:
     return min(round(70 * math.log(count + 1) / math.log(expected + 1)), 100)
 
 
-def invert_crime_score(rate_per_100k: float, max_rate: float = 15000) -> int:
+def invert_crime_score(rate_per_100k: float, max_rate: float) -> int:
     """Lower crime rate → higher score."""
     return round(max(0, min(1 - rate_per_100k / max_rate, 1.0)) * 100)
 

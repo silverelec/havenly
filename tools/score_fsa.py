@@ -239,7 +239,7 @@ async def score_one_fsa(
     return {
         "fsa": fsa, "city": city, "lat": lat, "lng": lng,
         **{f"{cat}_score": score for cat, score in cat_scores.items()},
-        "safety_score": family_safety,
+        "safety_score": family_safety,  # family weights used as conservative default for tag display
         **{f"{persona}_score": score for persona, score in persona_scores.items()},
         "overall_score": overall,
     }

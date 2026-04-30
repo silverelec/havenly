@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).parent.parent
 TMP_DIR = PROJECT_ROOT / ".tmp"
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+HEADERS = {"User-Agent": "RealEstateNeighbourhoodScan/1.0 (neighbourhood scoring research)"}
 
 CHUNKS = {
     1: {"name": "Lower Mainland",         "bbox": (48.80, -123.50, 49.50, -121.80)},
@@ -117,7 +118,7 @@ def _fetch_chunk(chunk_num: int, chunk: dict) -> list[dict] | None:
     for attempt in (1, 2):
         try:
             log.info("Chunk %d/%d (%s) — attempt %d", chunk_num, len(CHUNKS), chunk["name"], attempt)
-            resp = requests.post(OVERPASS_URL, data={"data": query}, timeout=200)
+            resp = requests.post(OVERPASS_URL, data={"data": query}, headers=HEADERS, timeout=200)
             resp.raise_for_status()
             elements = resp.json().get("elements", [])
 
