@@ -69,16 +69,17 @@ TAG_TO_CATEGORY: dict[str, str] = {
     "dog_park":         "parks",
 }
 
-# Overpass QL: fetch nodes matching any of our target amenity/leisure/shop tags.
+# Overpass QL: fetch nodes, ways, and relations matching target tags.
+# `out center` emits a center{lat,lon} sub-object for ways/relations.
 # bbox order: south, west, north, east
 QUERY_TEMPLATE = """
 [out:json][timeout:180];
 (
-  node["amenity"~"^(restaurant|cafe|fast_food|bar|nightclub|cinema|theatre|hospital|clinic|doctors|dentist|pharmacy|school|childcare|kindergarten|fitness_centre|community_centre|library|sports_centre)$"]({s},{w},{n},{e});
-  node["shop"~"^(supermarket|convenience)$"]({s},{w},{n},{e});
-  node["leisure"~"^(park|nature_reserve|dog_park|fitness_centre|sports_centre)$"]({s},{w},{n},{e});
+  nwr["amenity"~"^(restaurant|cafe|fast_food|bar|nightclub|cinema|theatre|hospital|clinic|doctors|dentist|pharmacy|school|childcare|kindergarten|fitness_centre|community_centre|library|sports_centre)$"]({s},{w},{n},{e});
+  nwr["shop"~"^(supermarket|convenience)$"]({s},{w},{n},{e});
+  nwr["leisure"~"^(park|nature_reserve|dog_park|fitness_centre|sports_centre)$"]({s},{w},{n},{e});
 );
-out body;
+out center;
 """
 
 
@@ -128,8 +129,9 @@ def _fetch_chunk(chunk_num: int, chunk: dict) -> list[dict] | None:
                 category = _resolve_category(tags)
                 if category is None:
                     continue
-                lat = el.get("lat")
-                lng = el.get("lon")
+                center = el.get("center") or {}
+                lat = el.get("lat") or center.get("lat")
+                lng = el.get("lon") or center.get("lon")
                 if lat is None or lng is None:
                     continue
                 pois.append({
