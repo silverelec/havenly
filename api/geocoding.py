@@ -5,9 +5,10 @@ resolve_postal(conn, postal_clean) -> {"lat": float, "lng": float, "city": str}
 
 Chain:
   1. postal_geocache table (DB hit → return immediately)
-  2. Nominatim public geocoding API
-  3. FSA centroid from postal_centroids (silent fallback)
-  4. HTTPException(404) if all three fail
+  2. Nominatim 6-digit exact (cached as 'nominatim' on hit)
+  3. Nominatim FSA-level (cached as 'nominatim_fsa' on hit)
+  4. StatCan FSA centroid — not cached, retried every request
+  5. HTTPException(404) if all four fail
 """
 from __future__ import annotations
 
@@ -27,7 +28,8 @@ NOMINATIM_TIMEOUT = 3.0
 async def resolve_postal(conn: asyncpg.Connection, postal_clean: str) -> dict:
     """
     Resolve a cleaned 6-char postal code to {lat, lng, city}.
-    Raises HTTPException(404) only if DB geocache, Nominatim, and FSA centroid all fail.
+    Raises HTTPException(404) only if DB geocache, Nominatim (6-digit), Nominatim (FSA),
+    and StatCan FSA centroid all fail.
     """
     fsa = postal_clean[:3]
 
@@ -40,15 +42,22 @@ async def resolve_postal(conn: asyncpg.Connection, postal_clean: str) -> dict:
         city = await _get_city(conn, fsa)
         return {"lat": cached["lat"], "lng": cached["lng"], "city": city}
 
-    # 2. Nominatim
+    # 2. Nominatim 6-digit exact
     nom_lat, nom_lng = await _call_nominatim(postal_clean)
-
     if nom_lat is not None:
         await _write_geocache(conn, postal_clean, nom_lat, nom_lng, fsa, "nominatim")
         city = await _get_city(conn, fsa)
         return {"lat": nom_lat, "lng": nom_lng, "city": city}
 
-    # 3. FSA centroid fallback
+    # 3. Nominatim FSA-level (building-weighted centroid, cached per 6-digit code)
+    fsa_nom_lat, fsa_nom_lng = await _call_nominatim(fsa)
+    if fsa_nom_lat is not None:
+        await _write_geocache(conn, postal_clean, fsa_nom_lat, fsa_nom_lng, fsa, "nominatim_fsa")
+        city = await _get_city(conn, fsa)
+        return {"lat": fsa_nom_lat, "lng": fsa_nom_lng, "city": city}
+
+    # 4. StatCan FSA centroid — last resort, deliberately not cached so future
+    #    Nominatim coverage improvements are picked up on the next request
     fsa_row = await conn.fetchrow(
         "SELECT lat, lng, city FROM postal_centroids WHERE fsa = $1 LIMIT 1",
         fsa,
@@ -56,16 +65,15 @@ async def resolve_postal(conn: asyncpg.Connection, postal_clean: str) -> dict:
     if not fsa_row:
         raise HTTPException(404, f"Postal code {postal_clean!r} not found.")
 
-    await _write_geocache(conn, postal_clean, fsa_row["lat"], fsa_row["lng"], fsa, "fsa_fallback")
     return {"lat": fsa_row["lat"], "lng": fsa_row["lng"], "city": fsa_row["city"] or ""}
 
 
-async def _call_nominatim(postal_clean: str) -> tuple[float | None, float | None]:
-    """Call Nominatim. Returns (lat, lng) on success, (None, None) on any failure."""
+async def _call_nominatim(postal: str) -> tuple[float | None, float | None]:
+    """Call Nominatim with any postal string (6-digit or FSA). Returns (lat, lng) or (None, None)."""
     try:
         async with httpx.AsyncClient(headers=NOMINATIM_HEADERS, timeout=NOMINATIM_TIMEOUT) as client:
             resp = await client.get(NOMINATIM_URL, params={
-                "postalcode": postal_clean,
+                "postalcode": postal,
                 "country": "CA",
                 "format": "json",
                 "limit": 1,
@@ -75,7 +83,7 @@ async def _call_nominatim(postal_clean: str) -> tuple[float | None, float | None
             if results:
                 return float(results[0]["lat"]), float(results[0]["lon"])
     except Exception as exc:
-        log.warning("Nominatim lookup failed for %s: %s", postal_clean, exc)
+        log.warning("Nominatim lookup failed for %s: %s", postal, exc)
     return None, None
 
 

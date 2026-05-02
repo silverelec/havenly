@@ -64,7 +64,7 @@ def test_resolve_postal_calls_nominatim_on_cache_miss():
 
 
 def test_resolve_postal_falls_back_to_fsa_on_nominatim_failure():
-    """Cache miss + Nominatim error → FSA centroid fallback stored as 'fsa_fallback'."""
+    """Cache miss + 6-digit Nominatim error + FSA Nominatim error → StatCan centroid, NOT cached."""
     from geocoding import resolve_postal
 
     conn = AsyncMock()
@@ -79,14 +79,52 @@ def test_resolve_postal_falls_back_to_fsa_on_nominatim_failure():
         mock_client = AsyncMock()
         mock_client.__aenter__ = AsyncMock(return_value=mock_client)
         mock_client.__aexit__ = AsyncMock(return_value=False)
+        # Both the 6-digit and FSA-level Nominatim calls raise an exception
         mock_client.get = AsyncMock(side_effect=Exception("connection timeout"))
         mock_client_cls.return_value = mock_client
 
         result = run(resolve_postal(conn, "V5C0L5"))
 
     assert result == {"lat": 49.24, "lng": -122.99, "city": "Burnaby"}
+    # StatCan fallback must NOT be written to geocache
+    conn.execute.assert_not_called()
+
+
+def test_resolve_postal_uses_nominatim_fsa_on_6digit_failure():
+    """Cache miss + 6-digit Nominatim returns empty + FSA Nominatim succeeds → cached as 'nominatim_fsa'."""
+    from geocoding import resolve_postal
+
+    conn = AsyncMock()
+    # Call 1: geocache miss. Call 2: city lookup from postal_centroids.
+    conn.fetchrow = AsyncMock(side_effect=[
+        None,
+        {"city": "Burnaby"},
+    ])
+    conn.execute = AsyncMock()
+
+    mock_empty_resp = MagicMock()
+    mock_empty_resp.raise_for_status = MagicMock()
+    mock_empty_resp.json.return_value = []  # 6-digit returns no results
+
+    mock_fsa_resp = MagicMock()
+    mock_fsa_resp.raise_for_status = MagicMock()
+    mock_fsa_resp.json.return_value = [{"lat": "49.2500", "lon": "-122.9900"}]
+
+    with patch("geocoding.httpx.AsyncClient") as mock_client_cls:
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        # First call (6-digit) → empty; second call (FSA) → result
+        mock_client.get = AsyncMock(side_effect=[mock_empty_resp, mock_fsa_resp])
+        mock_client_cls.return_value = mock_client
+
+        result = run(resolve_postal(conn, "V5C0L5"))
+
+    assert result["lat"] == pytest.approx(49.2500)
+    assert result["lng"] == pytest.approx(-122.9900)
+    assert result["city"] == "Burnaby"
     conn.execute.assert_called_once()
-    assert conn.execute.call_args[0][5] == "fsa_fallback"
+    assert conn.execute.call_args[0][5] == "nominatim_fsa"
 
 
 def test_resolve_postal_raises_404_when_all_sources_fail():
