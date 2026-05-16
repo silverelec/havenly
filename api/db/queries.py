@@ -31,9 +31,17 @@ _MULTIBAND_CATS = frozenset(RADII_BANDS)
 
 
 async def get_postal_centroid(conn: asyncpg.Connection, postal: str) -> dict | None:
+    clean = postal.upper().replace(" ", "")
     row = await conn.fetchrow(
-        "SELECT lat, lng, city FROM postal_centroids WHERE fsa = LEFT($1, 3)",
-        postal.upper().replace(" ", ""),
+        "SELECT lat, lng, city FROM postal_centroids WHERE postal_code = $1",
+        clean,
+    )
+    if row:
+        return dict(row)
+    # Fall back to any postal code in the same FSA
+    row = await conn.fetchrow(
+        "SELECT lat, lng, city FROM postal_centroids WHERE fsa = $1 LIMIT 1",
+        clean[:3],
     )
     return dict(row) if row else None
 
@@ -194,7 +202,8 @@ async def get_fsa_scores_by_city(
     limit: int = 5,
 ) -> list[dict]:
     """
-    Returns top `limit` FSAs in `city` ordered by `persona` score descending.
+    Returns top `limit` postal codes in `city` ordered by `persona` score descending.
+    Each dict includes `postal_code` (6-char), `fsa` (3-char), and all score columns.
     Persona is validated against a whitelist before use in the query column name.
     """
     col = _PERSONA_COLS.get(persona)
