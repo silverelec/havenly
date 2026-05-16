@@ -102,6 +102,7 @@ def main() -> None:
                 log.warning("Bad coordinates for %s, skipping", postal_code)
                 skipped += 1
                 continue
+            # CSV CITY col is uppercase and inconsistently named; FSA_TO_CITY is the canonical mapping.
             city = FSA_TO_CITY.get(fsa)
             rows_out.append({
                 "postal_code": postal_code,
@@ -112,6 +113,13 @@ def main() -> None:
             })
 
     log.info("BC postal codes loaded: %d (skipped %d)", len(rows_out), skipped)
+
+    from collections import Counter
+    code_counts = Counter(r["postal_code"] for r in rows_out)
+    dupes = [c for c, n in code_counts.items() if n > 1]
+    if dupes:
+        log.warning("%d duplicate postal codes in source CSV (last-write-wins in DB): %s",
+                    len(dupes), dupes[:10])
 
     with open(OUT_PATH, "w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=["postal_code", "fsa", "lat", "lng", "city"])
