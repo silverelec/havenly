@@ -223,6 +223,7 @@ SEMAPHORE_SIZE = 10
 async def score_one_fsa(
     pool: asyncpg.Pool,
     sem: asyncio.Semaphore,
+    postal_code: str,
     fsa: str,
     lat: float,
     lng: float,
@@ -237,7 +238,7 @@ async def score_one_fsa(
     family_safety = combined_crime_score(violent_rate, property_rate, "family")
     overall = round(sum(persona_scores.values()) / len(persona_scores))
     return {
-        "fsa": fsa, "city": city, "lat": lat, "lng": lng,
+        "postal_code": postal_code, "fsa": fsa, "city": city, "lat": lat, "lng": lng,
         **{f"{cat}_score": score for cat, score in cat_scores.items()},
         "safety_score": family_safety,  # family weights used as conservative default for tag display
         **{f"{persona}_score": score for persona, score in persona_scores.items()},
@@ -253,21 +254,21 @@ async def main() -> None:
 
     pool = await asyncpg.create_pool(dsn, min_size=5, max_size=20)
     try:
-        # Load all distinct FSA centroids
+        # Load every postal code (full precision — one row per 6-digit code)
         async with pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT DISTINCT ON (fsa) fsa, lat, lng, city FROM postal_centroids ORDER BY fsa"
+                "SELECT postal_code, fsa, lat, lng, city FROM postal_centroids ORDER BY postal_code"
             )
-        log.info("Scoring %d FSAs...", len(rows))
+        log.info("Scoring %d postal codes...", len(rows))
 
         sem = asyncio.Semaphore(SEMAPHORE_SIZE)
         tasks = [
-            score_one_fsa(pool, sem, r["fsa"], r["lat"], r["lng"], r["city"])
+            score_one_fsa(pool, sem, r["postal_code"], r["fsa"], r["lat"], r["lng"], r["city"])
             for r in rows
         ]
         scored = await asyncio.gather(*tasks)
         scored = normalise_scores(list(scored))
-        log.info("Scored %d FSAs, writing to fsa_scores...", len(scored))
+        log.info("Scored %d postal codes, writing to fsa_scores...", len(scored))
 
         # TRUNCATE + INSERT in one transaction (atomic swap)
         async with pool.acquire() as conn:
@@ -275,20 +276,20 @@ async def main() -> None:
                 await conn.execute("TRUNCATE TABLE fsa_scores")
                 await conn.executemany(
                     """INSERT INTO fsa_scores (
-                        fsa, city, lat, lng,
+                        postal_code, fsa, city, lat, lng,
                         transit_score, groceries_score, dining_score, nightlife_score,
                         schools_score, childcare_score, health_score, recreation_score,
                         parks_score, safety_score,
                         solo_score, family_score, couple_score, retiree_score,
                         overall_score
                     ) VALUES (
-                        $1, $2, $3, $4,
-                        $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-                        $15, $16, $17, $18, $19
+                        $1, $2, $3, $4, $5,
+                        $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                        $16, $17, $18, $19, $20
                     )""",
                     [
                         (
-                            r["fsa"], r["city"], r["lat"], r["lng"],
+                            r["postal_code"], r["fsa"], r["city"], r["lat"], r["lng"],
                             r["transit_score"], r["groceries_score"], r["dining_score"],
                             r["nightlife_score"], r["schools_score"], r["childcare_score"],
                             r["health_score"], r["recreation_score"], r["parks_score"],
