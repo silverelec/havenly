@@ -56,12 +56,17 @@ async def resolve_postal(conn: asyncpg.Connection, postal_clean: str) -> dict:
         city = await _get_city(conn, fsa)
         return {"lat": fsa_nom_lat, "lng": fsa_nom_lng, "city": city}
 
-    # 4. StatCan FSA centroid — last resort, deliberately not cached so future
-    #    Nominatim coverage improvements are picked up on the next request
+    # 4. CSV-sourced postal centroid — exact match first, then any postal in the FSA.
+    #    Deliberately not cached so future Nominatim coverage improvements are picked up.
     fsa_row = await conn.fetchrow(
-        "SELECT lat, lng, city FROM postal_centroids WHERE fsa = $1 LIMIT 1",
-        fsa,
+        "SELECT lat, lng, city FROM postal_centroids WHERE postal_code = $1",
+        postal_clean,
     )
+    if not fsa_row:
+        fsa_row = await conn.fetchrow(
+            "SELECT lat, lng, city FROM postal_centroids WHERE fsa = $1 LIMIT 1",
+            fsa,
+        )
     if not fsa_row:
         raise HTTPException(404, f"Postal code {postal_clean!r} not found.")
 
