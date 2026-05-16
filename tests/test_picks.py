@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 FAKE_FSA_ROWS = [
     {
-        "fsa": "V6B", "city": "Vancouver", "lat": 49.28, "lng": -123.12,
+        "postal_code": "V6B1A1", "fsa": "V6B", "city": "Vancouver", "lat": 49.28, "lng": -123.12,
         "transit_score": 90, "groceries_score": 75, "dining_score": 85,
         "nightlife_score": 80, "schools_score": 55, "childcare_score": 50,
         "health_score": 70, "recreation_score": 68, "parks_score": 60,
@@ -39,8 +39,8 @@ def test_picks_returns_200(mock_scores, mock_get_pool):
     data = resp.json()
     assert len(data) == 1
     assert data[0]["rank"] == 1
-    assert data[0]["postal_prefix"] == "V6B"
-    assert data[0]["neighbourhood"] == "Vancouver · V6B"
+    assert data[0]["postal_prefix"] == "V6B1A1"
+    assert data[0]["neighbourhood"] == "Vancouver · V6B1A1"
     assert data[0]["tags"] == ["Great transit", "Dining scene", "Nightlife"]
     assert data[0]["persona_score"] == 84
     assert data[0]["overall_score"] == 75

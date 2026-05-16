@@ -68,10 +68,11 @@ def test_resolve_postal_falls_back_to_fsa_on_nominatim_failure():
     from geocoding import resolve_postal
 
     conn = AsyncMock()
-    # Call 1: geocache miss. Call 2: FSA row from postal_centroids.
+    # Call 1: geocache miss. Call 2: exact postal_code lookup (no match). Call 3: FSA fallback.
     conn.fetchrow = AsyncMock(side_effect=[
-        None,
-        {"lat": 49.24, "lng": -122.99, "city": "Burnaby"},
+        None,                                               # geocache miss
+        None,                                               # exact postal_code lookup (no match)
+        {"lat": 49.24, "lng": -122.99, "city": "Burnaby"}, # FSA fallback
     ])
     conn.execute = AsyncMock()
 
@@ -132,8 +133,8 @@ def test_resolve_postal_raises_404_when_all_sources_fail():
     from geocoding import resolve_postal
 
     conn = AsyncMock()
-    # Call 1: geocache miss. Call 2: FSA row missing.
-    conn.fetchrow = AsyncMock(side_effect=[None, None])
+    # Call 1: geocache miss. Call 2: exact postal_code lookup (miss). Call 3: FSA row missing.
+    conn.fetchrow = AsyncMock(side_effect=[None, None, None])
 
     with patch("geocoding.httpx.AsyncClient") as mock_client_cls:
         mock_client = AsyncMock()
