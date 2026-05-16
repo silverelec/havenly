@@ -67,10 +67,11 @@ CREATE INDEX IF NOT EXISTS idx_crime_fsa  ON crime_stats(fsa);
 CREATE INDEX IF NOT EXISTS idx_crime_year ON crime_stats(year);
 
 -- ── fsa_scores ────────────────────────────────────────────────────────────────
--- Pre-computed neighbourhood scores per FSA. Written by tools/score_fsa.py
+-- Pre-computed neighbourhood scores per full postal code. Written by tools/score_fsa.py
 -- after every ETL run. Picked up directly by /api/picks and cached by /api/scan.
 CREATE TABLE IF NOT EXISTS fsa_scores (
-    fsa              VARCHAR(3)   NOT NULL PRIMARY KEY,
+    postal_code      VARCHAR(6)   NOT NULL PRIMARY KEY,  -- e.g. V5C0L5
+    fsa              VARCHAR(3)   NOT NULL,               -- first 3 chars, e.g. V5C
     city             VARCHAR(100),
     lat              FLOAT        NOT NULL,
     lng              FLOAT        NOT NULL,
@@ -92,6 +93,7 @@ CREATE TABLE IF NOT EXISTS fsa_scores (
     computed_at      TIMESTAMP    NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_fsa_scores_fsa          ON fsa_scores(fsa);
 -- One index per persona so ORDER BY {persona}_score DESC on a city filter is a single index scan.
 CREATE INDEX IF NOT EXISTS idx_fsa_scores_city_solo    ON fsa_scores(city, solo_score    DESC);
 CREATE INDEX IF NOT EXISTS idx_fsa_scores_city_family  ON fsa_scores(city, family_score  DESC);
