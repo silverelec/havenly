@@ -2,9 +2,9 @@
 
 WEIGHTS: dict[str, dict[str, float]] = {
     "family": {
-        "transit":     0.10,
+        "transit":     0.05,
         "groceries":   0.15,
-        "dining":      0.05,
+        "dining":      0.10,
         "nightlife":   0.00,
         "schools":     0.20,
         "childcare":   0.15,

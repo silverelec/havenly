@@ -1,0 +1,15 @@
+Claude should ignore this. It's instructions for running the app.
+
+cd "C:\Users\Rahul\Documents\Agentic Workflows\Real Estate Neighbourhood Scan"
+cd api
+.venv/Scripts/activate
+uvicorn main:app --reload --port 8000
+
+
+
+cd "C:\Users\Rahul\Documents\Agentic Workflows\Real Estate Neighbourhood Scan"
+cd frontend
+npm install   # only needed first time
+npm run dev
+
+http://localhost:3000

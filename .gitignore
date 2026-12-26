@@ -6,3 +6,12 @@ __pycache__/
 api/.venv/
 .tmp/
 *.zip
+
+# local-only: holds the DB password
+setup_db.bat
+# local tool state
+.claude/
+.superpowers/
+.pytest_cache/
+# large third-party dataset
+data/CanadianPostalCodes202403.csv
