@@ -23,36 +23,13 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger(__name__)
 
-# ── Scoring constants (mirrors api/scoring/weights.py and api/db/queries.py) ──
+# ── Scoring constants ─────────────────────────────────────────────────────────
 
-WEIGHTS: dict[str, dict[str, float]] = {
-    "family":  {"transit": 0.10, "groceries": 0.15, "dining": 0.05, "nightlife": 0.00,
-                "schools": 0.20, "childcare": 0.15, "health": 0.10, "recreation": 0.05,
-                "parks": 0.10, "safety": 0.10},
-    "solo":    {"transit": 0.15, "groceries": 0.10, "dining": 0.20, "nightlife": 0.20,
-                "schools": 0.00, "childcare": 0.00, "health": 0.10, "recreation": 0.15,
-                "parks": 0.05, "safety": 0.05},
-    "couple":  {"transit": 0.15, "groceries": 0.10, "dining": 0.20, "nightlife": 0.15,
-                "schools": 0.00, "childcare": 0.00, "health": 0.10, "recreation": 0.15,
-                "parks": 0.10, "safety": 0.05},
-    "retiree": {"transit": 0.15, "groceries": 0.20, "dining": 0.10, "nightlife": 0.00,
-                "schools": 0.00, "childcare": 0.00, "health": 0.25, "recreation": 0.15,
-                "parks": 0.05, "safety": 0.10},
-}
+# Weights come from the API so that /api/picks and /api/scan cannot drift apart.
+sys.path.insert(0, str(Path(__file__).parent.parent / "api"))
+from scoring.weights import CRIME_WEIGHTS, EXPECTED, WEIGHTS  # noqa: E402
 
-CRIME_WEIGHTS: dict[str, dict[str, float]] = {
-    "family":  {"violent": 0.80, "property": 0.20},
-    "solo":    {"violent": 0.40, "property": 0.60},
-    "couple":  {"violent": 0.40, "property": 0.60},
-    "retiree": {"violent": 0.80, "property": 0.20},
-}
-
-EXPECTED: dict[str, float] = {
-    "transit": 5.0, "groceries": 3, "dining": 20, "nightlife": 8,
-    "schools": 4, "childcare": 3, "health": 6, "recreation": 4,
-    "parks": 3,
-}
-
+# Radii and bands mirror api/db/queries.py.
 RADII: dict[str, int] = {
     "transit": 500, "groceries": 800, "dining": 500, "nightlife": 500,
     "schools": 1500, "childcare": 1000, "health": 2000, "recreation": 1000, "parks": 1000,

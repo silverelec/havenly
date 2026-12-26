@@ -123,3 +123,14 @@ def test_normalise_scores_by_city():
     # Persona scores must NOT be altered
     assert by_fsa["V1A"]["solo_score"] == 70
     assert by_fsa["V1B"]["solo_score"] == 80
+
+
+def test_scoring_weights_are_shared_with_api():
+    """The batch scorer must use the API's weights, or Picks and Scan disagree."""
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "api"))
+    import score_fsa
+    from scoring import weights
+
+    assert score_fsa.WEIGHTS == weights.WEIGHTS
+    assert score_fsa.CRIME_WEIGHTS == weights.CRIME_WEIGHTS
+    assert score_fsa.EXPECTED == weights.EXPECTED
