@@ -4,6 +4,7 @@ Returns full scorecard JSON.
 """
 from __future__ import annotations
 
+import re
 import time
 from fastapi import APIRouter, Query, HTTPException
 from pydantic import BaseModel
@@ -31,9 +32,23 @@ CATEGORY_META = [
     {"id": "safety",      "name": "Safety",                          "icon": "/icons/safety.png"},
 ]
 
+# Full BC postal code, after spaces and hyphens are removed.
+BC_POSTAL = re.compile(r"V[0-9][A-Z][0-9][A-Z][0-9]")
+
 # Postal-level in-memory cache. Key: "{postal_code}:{persona}".
 _cache: dict[str, tuple[ScanResponse, float]] = {}
 CACHE_TTL = 86_400  # 24 hours — matches ETL cadence
+CACHE_MAX = 10_000  # oldest entry is dropped beyond this
+
+
+def clean_postal(postal: str) -> str:
+    """Normalise a postal code, raising 400 unless it is a full BC code."""
+    cleaned = re.sub(r"[\s-]", "", postal).upper()
+    if not cleaned.startswith("V"):
+        raise HTTPException(400, "Only BC postal codes (starting with V) are supported.")
+    if not BC_POSTAL.fullmatch(cleaned):
+        raise HTTPException(400, "Enter a full BC postal code, like V6B 1A1.")
+    return cleaned
 
 
 def _cache_get(key: str) -> ScanResponse | None:
@@ -44,7 +59,10 @@ def _cache_get(key: str) -> ScanResponse | None:
 
 
 def _cache_set(key: str, value: ScanResponse) -> None:
+    _cache.pop(key, None)  # re-insert so a refreshed key counts as newest
     _cache[key] = (value, time.time())
+    while len(_cache) > CACHE_MAX:
+        del _cache[next(iter(_cache))]
 
 
 class CategoryResult(BaseModel):
@@ -72,15 +90,13 @@ class ScanResponse(BaseModel):
 
 @router.get("/scan", response_model=ScanResponse)
 async def scan_neighbourhood(
-    postal: str = Query(..., description="BC postal code, e.g. V6B1A1"),
+    postal: str = Query(..., max_length=16, description="BC postal code, e.g. V6B1A1"),
     persona: str = Query("solo", description="family | solo | couple | retiree"),
 ):
     if persona not in PERSONAS:
         raise HTTPException(400, f"Invalid persona. Choose from: {', '.join(PERSONAS)}")
 
-    postal_clean = postal.upper().replace(" ", "")
-    if not postal_clean.startswith("V"):
-        raise HTTPException(400, "Only BC postal codes (starting with V) are supported.")
+    postal_clean = clean_postal(postal)
     fsa = postal_clean[:3]
     cache_key = f"{postal_clean}:{persona}"
 

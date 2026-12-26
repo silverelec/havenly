@@ -76,3 +76,27 @@ def test_scan_returns_400_for_invalid_persona():
     client = TestClient(app)
     resp = client.get("/api/scan?postal=V6B1A1&persona=alien")
     assert resp.status_code == 400
+
+
+@pytest.mark.parametrize("postal", ["V6B", "V6B1A", "V6B1A1X", "VVVVVV", "V" + "9" * 500])
+@patch("routers.scan.get_pool", new_callable=AsyncMock)
+def test_scan_rejects_malformed_postal_before_db(mock_get_pool, postal):
+    from main import app
+    app.router.lifespan_context = None
+    client = TestClient(app)
+    resp = client.get("/api/scan", params={"postal": postal})
+    assert resp.status_code in (400, 422)
+    mock_get_pool.assert_not_called()
+
+
+def test_scan_accepts_spaces_hyphens_and_lowercase():
+    from routers.scan import clean_postal
+    assert clean_postal("v6b 1a1") == clean_postal("V6B-1A1") == "V6B1A1"
+
+
+def test_scan_cache_is_bounded():
+    from routers import scan
+    with patch.object(scan, "CACHE_MAX", 3), patch.dict(scan._cache, clear=True):
+        for i in range(10):
+            scan._cache_set(f"key{i}", MagicMock())
+        assert list(scan._cache) == ["key7", "key8", "key9"]
